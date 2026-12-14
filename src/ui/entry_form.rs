@@ -444,6 +444,9 @@ impl EntryForm {
     }
 
     fn set_date(&mut self, date: Date, cx: &mut Context<Self>) {
+        if date != self.draft.date {
+            self.reveal_missing = false;
+        }
         self.draft.date = date;
         self.date_picker
             .update(cx, |picker, cx| picker.set_date(date, cx));
@@ -532,8 +535,15 @@ impl EntryForm {
     }
 
     fn reset_and_cancel(&mut self, cx: &mut Context<Self>) {
-        self.open_entry(None, None, cx);
-        self.follow_initial_date(cx);
+        if self.is_editing() {
+            self.open_entry(None, None, cx);
+            self.follow_initial_date(cx);
+            return;
+        }
+        // Clearing a new entry empties its fields and keeps the day it is on.
+        let (day, touched) = (self.draft.date, self.date_touched);
+        self.open_entry(None, Some(day), cx);
+        self.date_touched = touched;
     }
 
     fn controls_enabled(&self) -> bool {
@@ -1354,6 +1364,41 @@ mod tests {
         form.read_with(cx, |form, _| {
             assert!(form.flags_missing());
             assert!(!form.saving);
+        });
+    }
+
+    #[gpui::test]
+    fn moving_to_another_day_stops_flagging_the_missing_fields(cx: &mut TestAppContext) {
+        let (form, cx) = open_form(cx);
+        cx.run_until_parked();
+        form.update_in(cx, |form, window, cx| form.save(&Save, window, cx));
+        assert!(form.read_with(cx, |form, _| form.flags_missing()));
+
+        form.update(cx, |form, cx| {
+            let next = form.draft.date.tomorrow().unwrap();
+            form.select_day(next, cx);
+        });
+        cx.run_until_parked();
+
+        assert!(!form.read_with(cx, |form, _| form.flags_missing()));
+    }
+
+    #[gpui::test]
+    fn clearing_a_new_entry_keeps_the_day_picked_in_the_form(cx: &mut TestAppContext) {
+        let (form, cx) = open_form(cx);
+        let picked = jiff::civil::date(2026, 12, 10);
+        form.update(cx, |form, cx| {
+            form.set_initial_date(jiff::civil::date(2026, 12, 1), cx);
+            form.open_new_entry(picked, cx);
+            form.draft.comments = "note".into();
+        });
+
+        form.update_in(cx, |form, window, cx| form.cancel(&Cancel, window, cx));
+        form.update(cx, |form, cx| form.discard_and_continue(cx));
+
+        form.read_with(cx, |form, _| {
+            assert_eq!(picked, form.draft.date);
+            assert_eq!("", form.draft.comments);
         });
     }
 }
