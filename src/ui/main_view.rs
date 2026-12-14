@@ -71,6 +71,7 @@ pub(super) const CONTEXT: &str = "MainView";
 const DIALOG_CONTEXT: &str = "MainViewDialog";
 const TOAST_DURATION: Duration = Duration::from_secs(4);
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
+const ENTRY_ROW: &str = "entry-row";
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -2005,6 +2006,7 @@ impl MainView {
         let for_delete = entry.clone();
         div()
             .id(("entry", id as usize))
+            .group(ENTRY_ROW)
             .relative()
             .flex()
             .items_center()
@@ -2092,6 +2094,11 @@ impl MainView {
                     .flex()
                     .flex_none()
                     .items_center()
+                    .when(!selected, |actions| {
+                        actions
+                            .opacity(0.)
+                            .group_hover(ENTRY_ROW, |actions| actions.opacity(1.))
+                    })
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(self.render_duplicate_button(entry, !deleting, palette, cx))
                     .child(icon_button(
@@ -2196,7 +2203,7 @@ impl MainView {
                 if shown {
                     ButtonKind::Tonal
                 } else {
-                    ButtonKind::Text
+                    ButtonKind::Ghost
                 },
                 true,
                 cx.listener(move |this, _, _, cx| {
@@ -2320,7 +2327,7 @@ impl MainView {
                             button(
                                 "error-close",
                                 tr(cx, "close"),
-                                ButtonKind::Filled,
+                                ButtonKind::Outlined,
                                 true,
                                 cx.listener(|this, _, _, cx| {
                                     this.dialog = None;
@@ -2416,7 +2423,7 @@ impl MainView {
                 .child(dialog_actions([button(
                     "help-close",
                     tr(cx, "close"),
-                    ButtonKind::Filled,
+                    ButtonKind::Outlined,
                     true,
                     cx.listener(|this, _, window, cx| this.close_dialog(&CloseDialog, window, cx)),
                 )
@@ -2492,7 +2499,7 @@ impl MainView {
             button(
                 "update-close",
                 tr(cx, "close"),
-                ButtonKind::Text,
+                ButtonKind::Outlined,
                 true,
                 cx.listener(|this, _, _, cx| {
                     this.dialog = None;
@@ -2626,7 +2633,7 @@ impl MainView {
                     button(
                         "discard",
                         tr(cx, "discard"),
-                        ButtonKind::Filled,
+                        ButtonKind::Danger,
                         true,
                         cx.listener(|this, _, _, cx| {
                             match this.pending_leave.take() {

@@ -18,6 +18,7 @@ pub enum ButtonKind {
     Filled,
     Tonal,
     Text,
+    Ghost,
     Outlined,
     Danger,
 }
@@ -37,7 +38,8 @@ pub fn button(
     match kind {
         ButtonKind::Filled => button.primary(),
         ButtonKind::Tonal => button.secondary(),
-        ButtonKind::Text => button.ghost(),
+        ButtonKind::Text => button.info(),
+        ButtonKind::Ghost => button.ghost(),
         ButtonKind::Outlined => button.outline(),
         ButtonKind::Danger => button.danger(),
     }

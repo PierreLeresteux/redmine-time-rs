@@ -6,9 +6,10 @@ use gpui::{
     Context, Div, Entity, EventEmitter, SharedString, Subscription, Task, Window, div, prelude::*,
     px,
 };
+use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::component::{Disableable as _, Icon};
 
 use super::kit::{
     ChoiceField, ChoiceLook, choice_field, choice_placeholder, comment_counter, hours_error_text,
@@ -401,11 +402,11 @@ impl BulkEditDialog {
                         button(
                             "bulk-full-day",
                             tr(cx, "full_day"),
-                            ButtonKind::Text,
+                            ButtonKind::Tonal,
                             true,
                             cx.listener(|this, _, window, cx| this.fill_full_day(window, cx)),
                         )
-                        .small(),
+                        .icon(Icon::new(IconName::Clock)),
                     ),
             )
             .children(error.map(|error| hint(error, palette.danger)));

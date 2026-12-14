@@ -366,7 +366,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     (
         "help_list_duplicate",
-        "Le bouton Dupliquer copie la saisie « Pour ce jour », « Pour le lendemain » ou « Pour une plage… » de jours ouvrés. « Dans le formulaire » la recopie dans le formulaire, pour l'ajuster et choisir le jour avant de l'enregistrer.",
+        "Les boutons Dupliquer et Supprimer apparaissent au survol d'une saisie, et restent affichés sur celle ouverte dans le formulaire. Dupliquer copie la saisie « Pour ce jour », « Pour le lendemain » ou « Pour une plage… » de jours ouvrés. « Dans le formulaire » la recopie dans le formulaire, pour l'ajuster et choisir le jour avant de l'enregistrer.",
     ),
     (
         "help_list_delete",
@@ -663,6 +663,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("add_entry_action", "Ajouter"),
     ("update_entry_action", "Mettre à jour"),
     ("cancel_action", "Annuler"),
+    ("clear_form_action", "Effacer"),
     ("week_short", "S%d"),
     ("settings_section_redmine", "Connexion à Redmine"),
     ("settings_section_preferences", "Préférences"),
@@ -993,7 +994,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     (
         "help_list_duplicate",
-        "The Duplicate button copies the entry to the “Same day”, the “Next day” or a “Date range…” of working days. “Into the form” copies it into the form, to adjust it and pick the day before saving.",
+        "The Duplicate and Delete buttons show when the pointer is over an entry, and stay shown on the one open in the form. Duplicate copies the entry to the “Same day”, the “Next day” or a “Date range…” of working days. “Into the form” copies it into the form, to adjust it and pick the day before saving.",
     ),
     (
         "help_list_delete",
@@ -1281,6 +1282,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("add_entry_action", "Add"),
     ("update_entry_action", "Update"),
     ("cancel_action", "Cancel"),
+    ("clear_form_action", "Clear"),
     ("week_short", "W%d"),
     ("settings_section_redmine", "Redmine connection"),
     ("settings_section_preferences", "Preferences"),

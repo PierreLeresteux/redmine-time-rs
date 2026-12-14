@@ -790,6 +790,29 @@ impl EntryForm {
         .tooltip(tooltip)
     }
 
+    // A new entry with nothing typed has nothing to cancel; once typed in, the button clears the form.
+    fn render_cancel(&self, enabled: bool, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let label = match (self.is_editing(), self.has_changes()) {
+            (true, _) => tr(cx, "cancel_action"),
+            (false, true) => tr(cx, "clear_form_action"),
+            (false, false) => return None,
+        };
+        Some(
+            button(
+                "cancel",
+                label,
+                ButtonKind::Outlined,
+                enabled,
+                cx.listener(|this, _, window, cx| this.cancel(&Cancel, window, cx)),
+            )
+            .tooltip_with_action(
+                tr(cx, "help_shortcut_cancel"),
+                &Cancel,
+                Some(CONTEXT),
+            ),
+        )
+    }
+
     fn render_issue_hint(&self, palette: &Theme, cx: &App) -> Option<impl IntoElement> {
         if self.loading_issues {
             let text = match &self.draft.project {
@@ -991,22 +1014,7 @@ impl Render for EntryForm {
             .px_5()
             .pt_4()
             .pb_2()
-            .child(div().title().truncate().child(title))
-            .child(
-                button(
-                    "cancel",
-                    tr(cx, "cancel_action"),
-                    ButtonKind::Outlined,
-                    enabled,
-                    cx.listener(|this, _, window, cx| this.cancel(&Cancel, window, cx)),
-                )
-                .small()
-                .tooltip_with_action(
-                    tr(cx, "help_shortcut_cancel"),
-                    &Cancel,
-                    Some(CONTEXT),
-                ),
-            );
+            .child(div().title().truncate().child(title));
         let fields = div()
             .id("entry-fields")
             .flex_1()
@@ -1060,11 +1068,13 @@ impl Render for EntryForm {
             .flex_none()
             .items_center()
             .justify_end()
+            .gap_2()
             .px_5()
             .pt_4()
             .pb_5()
             .border_t_1()
             .border_color(palette.border)
+            .children(self.render_cancel(enabled, cx))
             .child(
                 button(
                     "save",

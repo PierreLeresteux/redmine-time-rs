@@ -164,7 +164,7 @@ impl DatePicker {
                 button(
                     "calendar-close",
                     tr(cx, "close"),
-                    ButtonKind::Text,
+                    ButtonKind::Outlined,
                     true,
                     cx.listener(|this, _, _, cx| {
                         this.shown_month = None;
