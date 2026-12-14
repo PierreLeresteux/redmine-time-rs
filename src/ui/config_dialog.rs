@@ -18,7 +18,7 @@ use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
 
 use super::kit::{bundled_themes, text_input, theme_is_dark};
 
-use super::theme::{RADIUS_MD, Theme, Typography as _, theme, tr, trf};
+use super::theme::{RADIUS_MD, Typography as _, theme, tr, trf};
 use super::widgets::{
     ButtonKind, button, dialog_actions, dialog_title, field_label, labelled_field,
 };
@@ -311,7 +311,7 @@ impl Render for ConfigDialog {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(tr(cx, "settings_section_redmine"), &palette))
+            .child(section_title(tr(cx, "settings_section_redmine")))
             .child(labelled_field(
                 field_label(tr(cx, "redmine_uri"), uri_focused, uri_missing, &palette),
                 text_input(&self.uri, uri_missing, &palette),
@@ -357,16 +357,13 @@ impl Render for ConfigDialog {
             .flex()
             .flex_col()
             .gap_3()
-            .child(section_title(
-                tr(cx, "settings_section_preferences"),
-                &palette,
-            ))
+            .child(section_title(tr(cx, "settings_section_preferences")))
             .child(
                 div()
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().body().child(tr(cx, "theme_label")))
+                    .child(field_label(tr(cx, "theme_label"), false, false, &palette))
                     .child(
                         Select::new(&self.theme_choice)
                             .id("theme")
@@ -396,7 +393,7 @@ impl Render for ConfigDialog {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().body().child(tr(cx, "hours_per_day")))
+                    .child(field_label(tr(cx, "hours_per_day"), false, false, &palette))
                     .child(div().flex().flex_wrap().gap_1().children(daily_choices)),
             )
             .child(
@@ -404,7 +401,12 @@ impl Render for ConfigDialog {
                     .flex()
                     .flex_col()
                     .gap_2()
-                    .child(div().body().child(tr(cx, "non_working_days_label")))
+                    .child(field_label(
+                        tr(cx, "non_working_days_label"),
+                        false,
+                        false,
+                        &palette,
+                    ))
                     .child(div().flex().flex_wrap().gap_1().children(day_chips))
                     .child(div().caption().text_color(palette.text_muted).child(trf(
                         cx,
@@ -479,12 +481,8 @@ impl Render for ConfigDialog {
     }
 }
 
-fn section_title(text: SharedString, palette: &Theme) -> Div {
-    div()
-        .caption()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .text_color(palette.text_muted)
-        .child(text)
+fn section_title(text: SharedString) -> Div {
+    div().heading().child(text)
 }
 
 #[cfg(test)]

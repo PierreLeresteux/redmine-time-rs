@@ -5,7 +5,7 @@ use std::sync::Arc;
 use gpui::{Context, EventEmitter, SharedString, Task, Window, div, prelude::*};
 
 use super::kit::{ChoiceField, ChoiceLook, choice_field, choice_placeholder};
-use super::theme::{theme, tr, trf};
+use super::theme::{Typography as _, theme, tr, trf};
 use super::widgets::{ButtonKind, button, dialog_actions, dialog_title};
 use crate::domain::{Activity, Issue, Project};
 use crate::lucca::import::AbsenceTarget;
@@ -250,7 +250,7 @@ impl Render for AbsenceMapping {
                 "absence_mapping_title",
                 &[self.leave_type.clone().into()],
             )))
-            .child(div().text_sm().child(tr(cx, "absence_mapping_hint")))
+            .child(div().body().child(tr(cx, "absence_mapping_hint")))
             .child(choice_field(
                 "mapping-project",
                 &self.project_choice,
@@ -278,7 +278,7 @@ impl Render for AbsenceMapping {
             .children(
                 self.error
                     .clone()
-                    .map(|error| div().text_xs().text_color(palette.danger).child(error)),
+                    .map(|error| div().caption().text_color(palette.danger).child(error)),
             )
             .child(dialog_actions([
                 button(

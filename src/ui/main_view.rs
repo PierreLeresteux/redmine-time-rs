@@ -21,7 +21,7 @@ use gpui_kit::component::progress::Progress;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
-use gpui_kit::component::text::TextView;
+use gpui_kit::component::text::{TextView, TextViewStyle};
 use gpui_kit::component::{
     Disableable as _, FocusTrapElement as _, Icon, Selectable as _, Sizable as _,
 };
@@ -1852,7 +1852,11 @@ impl MainView {
                     Empty::new().header(
                         EmptyHeader::new()
                             .media(EmptyMedia::new().child(icon(IconName::CalendarDays)))
-                            .title(EmptyTitle::new().child(tr(cx, "empty_entries_title")))
+                            .title(
+                                EmptyTitle::new()
+                                    .heading()
+                                    .child(tr(cx, "empty_entries_title")),
+                            )
                             .description(
                                 EmptyDescription::new().child(tr(cx, "empty_entries_subtitle")),
                             ),
@@ -2161,7 +2165,9 @@ impl MainView {
         let non_working = self.config.non_working_iso_days.clone();
         let from = cx.new(|cx| DatePicker::new(start, cx));
         let to = cx.new(|cx| DatePicker::new(start, cx));
-        for picker in [&from, &to] {
+        for (picker, label) in [(&from, "duplicate_range_from"), (&to, "duplicate_range_to")] {
+            let label = tr(cx, label);
+            picker.update(cx, |picker, _| picker.set_label(label));
             picker.update(cx, |picker, cx| {
                 picker.set_non_working_days(non_working.clone(), cx)
             });
@@ -2281,7 +2287,7 @@ impl MainView {
                         .flex_col()
                         .gap_3()
                         .child(dialog_title(tr(cx, "error_dialog_title")))
-                        .child(div().text_sm().child(message.clone()))
+                        .child(div().body().child(message.clone()))
                         .when(shown, |column| {
                             column.child(
                                 div()
@@ -2291,7 +2297,7 @@ impl MainView {
                                     .p_2()
                                     .rounded(px(6.))
                                     .bg(palette.muted)
-                                    .text_xs()
+                                    .caption()
                                     .child(details.clone()),
                             )
                         })
@@ -2354,29 +2360,7 @@ impl MainView {
                         .flex_col()
                         .gap_3()
                         .child(dialog_title(tr(cx, "duplicate_range_title")))
-                        .child(
-                            div()
-                                .flex()
-                                .gap_4()
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_1()
-                                        .child(
-                                            div().text_xs().child(tr(cx, "duplicate_range_from")),
-                                        )
-                                        .child(from.clone()),
-                                )
-                                .child(
-                                    div()
-                                        .flex()
-                                        .flex_col()
-                                        .gap_1()
-                                        .child(div().text_xs().child(tr(cx, "duplicate_range_to")))
-                                        .child(to.clone()),
-                                ),
-                        )
+                        .child(div().flex().gap_4().child(from.clone()).child(to.clone()))
                         .child(dialog_actions([
                             button(
                                 "range-cancel",
@@ -2488,10 +2472,10 @@ impl MainView {
                         .bg(palette.muted)
                         .body()
                         .text_color(palette.text_muted)
-                        .child(TextView::markdown(
-                            "update-notes-text",
-                            update.notes.clone(),
-                        )),
+                        .child(
+                            TextView::markdown("update-notes-text", update.notes.clone())
+                                .style(TextViewStyle::default().heading_font_size(|_, body| body)),
+                        ),
                 )
         });
         let no_download = update.download_url.is_none().then(|| {
@@ -2586,7 +2570,7 @@ impl MainView {
                 .flex_col()
                 .gap_3()
                 .child(dialog_title(title))
-                .child(div().text_sm().child(message))
+                .child(div().body().child(message))
                 .child(dialog_actions([
                     button(
                         "confirm-no",
@@ -2625,7 +2609,7 @@ impl MainView {
                 .flex_col()
                 .gap_3()
                 .child(dialog_title(tr(cx, "discard_changes_title")))
-                .child(div().text_sm().child(tr(cx, "discard_changes_message")))
+                .child(div().body().child(tr(cx, "discard_changes_message")))
                 .child(dialog_actions([
                     button(
                         "keep-editing",

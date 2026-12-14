@@ -24,6 +24,7 @@ pub struct DatePicker {
     non_working_iso_days: Vec<IsoDay>,
     shown_month: Option<YearMonth>,
     disabled: bool,
+    label: Option<SharedString>,
 }
 
 impl EventEmitter<DatePicked> for DatePicker {}
@@ -36,7 +37,12 @@ impl DatePicker {
             non_working_iso_days: Vec::new(),
             shown_month: None,
             disabled: false,
+            label: None,
         }
+    }
+
+    pub fn set_label(&mut self, label: SharedString) {
+        self.label = Some(label);
     }
 
     pub fn date(&self) -> Date {
@@ -289,7 +295,12 @@ impl Render for DatePicker {
             )
             .children(calendar);
         labelled_field(
-            field_label(tr(cx, "date_label"), focused, false, &palette),
+            field_label(
+                self.label.clone().unwrap_or_else(|| tr(cx, "date_label")),
+                focused,
+                false,
+                &palette,
+            ),
             div()
                 .flex()
                 .items_center()

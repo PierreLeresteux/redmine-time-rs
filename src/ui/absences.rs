@@ -16,7 +16,9 @@ use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Icon, Sizable as _};
 
-use super::theme::{RADIUS_LG, RADIUS_MD, RADIUS_SM, Theme, language, theme, tr, trf};
+use super::theme::{
+    RADIUS_LG, RADIUS_MD, RADIUS_SM, Theme, Typography as _, language, theme, tr, trf,
+};
 use super::widgets::{ButtonKind, button, dialog_actions, dialog_title, modal};
 use crate::config::ConfigStore;
 use crate::domain::calendar::{IsoDay, YearMonth, iso_day};
@@ -653,7 +655,7 @@ fn banner(icon: IconName, text: impl Into<SharedString>, tone: Tone, palette: &T
         .rounded(RADIUS_MD)
         .bg(background)
         .text_color(foreground)
-        .text_sm()
+        .body()
         .child(div().flex_none().pt(px(2.)).child(Icon::new(icon).small()))
         .child(div().flex_1().min_w_0().child(text.into()))
 }
@@ -667,7 +669,7 @@ fn chip(text: impl Into<SharedString>, tone: Tone, palette: &Theme) -> Div {
         .rounded(RADIUS_SM)
         .bg(background)
         .text_color(foreground)
-        .text_xs()
+        .caption()
         .child(text.into())
 }
 
@@ -687,7 +689,7 @@ fn row_divider(palette: &Theme) -> Div {
 
 fn column_header(text: impl Into<SharedString>, palette: &Theme) -> Div {
     div()
-        .text_xs()
+        .caption()
         .font_weight(FontWeight::MEDIUM)
         .text_color(palette.text_muted)
         .child(text.into())
@@ -746,7 +748,7 @@ impl AbsencesDialog {
                     .child(dialog_title(tr(cx, "absence_dialog_title")))
                     .child(
                         div()
-                            .text_xs()
+                            .caption()
                             .text_color(palette.text_muted)
                             .child(subtitle),
                     ),
@@ -784,7 +786,7 @@ impl AbsencesDialog {
     fn state_text(text: SharedString, palette: &Theme) -> gpui::AnyElement {
         div()
             .max_w(px(420.))
-            .text_sm()
+            .body()
             .text_center()
             .text_color(palette.text_muted)
             .child(text)
@@ -812,7 +814,7 @@ impl AbsencesDialog {
                 Self::centered([
                     Self::state_icon(IconName::LogIn, palette.accent),
                     div()
-                        .font_weight(FontWeight::SEMIBOLD)
+                        .heading()
                         .child(tr(cx, "lucca_signed_out_title"))
                         .into_any_element(),
                     Self::state_text(prompt, palette),
@@ -830,7 +832,7 @@ impl AbsencesDialog {
             State::Hidden(message) => Self::centered([
                 Self::state_icon(IconName::UserX, palette.text_muted),
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .heading()
                     .child(tr(cx, "absence_hidden_title"))
                     .into_any_element(),
                 Self::state_text(message.clone(), palette),
@@ -967,12 +969,7 @@ impl AbsencesDialog {
                             .flex()
                             .flex_col()
                             .gap_3()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(tr(cx, "absence_months_title")),
-                            )
+                            .child(div().heading().child(tr(cx, "absence_months_title")))
                             .children(months),
                     ),
             )
@@ -1003,7 +1000,7 @@ impl AbsencesDialog {
                 let description = match target {
                     None => div()
                         .flex_1()
-                        .text_sm()
+                        .body()
                         .text_color(palette.on_warning_soft)
                         .child(format!("⛓ {}", tr(cx, "absence_type_unmapped"))),
                     Some(target) => div()
@@ -1017,13 +1014,13 @@ impl AbsencesDialog {
                                 .flex_1()
                                 .min_w_0()
                                 .pr_2()
-                                .child(div().text_sm().truncate().child(format!(
+                                .child(div().body().truncate().child(format!(
                                     "#{} {}",
                                     target.issue_id, target.issue_subject
                                 )))
                                 .child(
                                     div()
-                                        .text_xs()
+                                        .caption()
                                         .truncate()
                                         .text_color(palette.text_muted)
                                         .child(target.project_name.clone()),
@@ -1032,7 +1029,7 @@ impl AbsencesDialog {
                         .child(
                             div()
                                 .w(px(150.))
-                                .text_sm()
+                                .body()
                                 .truncate()
                                 .child(target.activity_name.clone()),
                         ),
@@ -1053,7 +1050,7 @@ impl AbsencesDialog {
                             div()
                                 .w(px(180.))
                                 .pr_2()
-                                .text_sm()
+                                .body()
                                 .font_weight(FontWeight::MEDIUM)
                                 .child(leave_type.clone()),
                         )
@@ -1075,12 +1072,7 @@ impl AbsencesDialog {
             .flex()
             .flex_col()
             .gap_2()
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(tr(cx, "absence_types_title")),
-            )
+            .child(div().heading().child(tr(cx, "absence_types_title")))
             .child(table(palette).child(header).children(rows))
     }
 
@@ -1126,13 +1118,7 @@ impl AbsencesDialog {
                 )
             }));
         }
-        header = header.child(
-            div()
-                .flex_1()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(month_label(month, lang)),
-        );
+        header = header.child(div().flex_1().heading().child(month_label(month, lang)));
         if can_import {
             let to_add = items
                 .iter()
@@ -1178,7 +1164,7 @@ impl AbsencesDialog {
                     div()
                         .px_4()
                         .py_4()
-                        .text_sm()
+                        .body()
                         .text_color(palette.text_muted)
                         .child(tr(cx, "lucca_no_absences")),
                 )
@@ -1269,7 +1255,7 @@ impl AbsencesDialog {
             .child(
                 div()
                     .w(px(DATE_COLUMN))
-                    .text_sm()
+                    .body()
                     .font_weight(FontWeight::MEDIUM)
                     .child(short_date(item.date, lang)),
             )
@@ -1281,9 +1267,9 @@ impl AbsencesDialog {
                     .min_w_0()
                     .pr_3()
                     .gap(px(2.))
-                    .child(div().text_sm().child(Self::item_label(item, lang)))
+                    .child(div().body().child(Self::item_label(item, lang)))
                     .when_some(detail.filter(|_| can_import), |cell, detail| {
-                        cell.child(div().text_xs().text_color(palette.text_muted).child(detail))
+                        cell.child(div().caption().text_color(palette.text_muted).child(detail))
                     }),
             )
             .when(can_import, |row| {
@@ -1299,7 +1285,7 @@ impl AbsencesDialog {
                             .rounded(RADIUS_SM)
                             .bg(badge_bg)
                             .text_color(badge_fg)
-                            .text_xs()
+                            .caption()
                             .whitespace_nowrap()
                             .child(Icon::new(icon).xsmall())
                             .child(badge),
@@ -1309,8 +1295,7 @@ impl AbsencesDialog {
             .child(
                 div()
                     .w(px(HOURS_COLUMN))
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
+                    .heading()
                     .text_right()
                     .child(hours),
             )
@@ -1374,12 +1359,7 @@ impl AbsencesDialog {
             tr(cx, "absence_import_action")
         };
         footer = footer
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(palette.text_muted)
-                    .child(summary),
-            )
+            .child(div().body().text_color(palette.text_muted).child(summary))
             .child(div().flex_1())
             .child(button(
                 "absences-close",
@@ -1443,7 +1423,7 @@ impl AbsencesDialog {
                         .child(Icon::new(IconName::TriangleAlert).text_color(palette.warning))
                         .child(dialog_title(tr(cx, "absence_confirm_title"))),
                 )
-                .child(div().text_sm().child(lines.join("\n")))
+                .child(div().body().child(lines.join("\n")))
                 .child(dialog_actions([
                     button(
                         "absence-confirm-cancel",

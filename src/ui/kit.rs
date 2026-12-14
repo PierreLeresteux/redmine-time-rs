@@ -377,7 +377,7 @@ pub fn choice_field<T: SearchableListItem<Value = i32> + 'static>(
             .id(id)
             .placeholder(look.placeholder)
             .search_placeholder(tr(cx, "search"))
-            .empty(move |_, _| div().p_2().text_sm().child(empty.clone()))
+            .empty(move |_, _| div().p_2().body().child(empty.clone()))
             .disabled(look.disabled)
             .when(look.error, |select| select.border_color(palette.danger)),
     )

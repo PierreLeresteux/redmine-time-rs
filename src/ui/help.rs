@@ -458,7 +458,11 @@ impl HelpDialog {
             Empty::new().header(
                 EmptyHeader::new()
                     .media(EmptyMedia::new().child(Icon::new(IconName::SearchX)))
-                    .title(EmptyTitle::new().child(tr(cx, "help_no_results_title")))
+                    .title(
+                        EmptyTitle::new()
+                            .heading()
+                            .child(tr(cx, "help_no_results_title")),
+                    )
                     .description(EmptyDescription::new().child(trf(
                         cx,
                         "help_no_results_body",
