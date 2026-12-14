@@ -1,5 +1,6 @@
 //! Business rules, free of any UI or I/O: what the Kotlin app computes in its models and `util` package.
 
+pub mod bulk;
 pub mod calendar;
 pub mod day_copy;
 pub mod entries;

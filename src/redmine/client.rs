@@ -701,6 +701,12 @@ impl RedmineClient {
             .collect())
     }
 
+    /// What an entry of `project_id` can be logged on: its activities, then its open issues.
+    pub fn project_lists(&self, project_id: i32) -> ApiResult<(Vec<Activity>, Vec<Issue>)> {
+        let activities = self.activities_for_project(project_id)?;
+        Ok((activities, self.issues(project_id)))
+    }
+
     /// The open issues of a project, most recently updated first; empty, and not cached, when the read fails.
     pub fn issues(&self, project_id: i32) -> Vec<Issue> {
         if let Some(cached) = self

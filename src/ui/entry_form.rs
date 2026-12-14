@@ -16,14 +16,17 @@ use gpui_kit::component::{Icon, Sizable as _};
 use jiff::civil::Date;
 
 use super::date_picker::{DatePicked, DatePicker};
-use super::kit::{ChoiceField, ChoiceLook, choice_field, choice_placeholder, text_input};
+use super::kit::{
+    ChoiceField, ChoiceLook, choice_field, choice_placeholder, comment_counter, hours_error_text,
+    text_input,
+};
 use super::theme::{Theme, Typography as _, language, theme, tr, trf};
 use super::widgets::{ButtonKind, button, field_label, hint, icon_button, labelled_field};
 use crate::domain::calendar::{IsoDay, YearMonth, iso_day, today};
 use crate::domain::day_copy::{DayCopy, plan_day_copy};
 use crate::domain::form::{
-    COMMENT_WARNING_CHARS, DayView, Draft, HoursError, HoursHint, accepts_comment_input,
-    accepts_hours_input, comment_length, entry_to_show,
+    DayView, Draft, HoursHint, accepts_comment_input, accepts_hours_input, comment_length,
+    entry_to_show,
 };
 use crate::domain::{Activity, Hours, Issue, Project, TimeEntry};
 use crate::i18n;
@@ -402,10 +405,7 @@ impl EntryForm {
         let client = self.client.clone();
         self.lists_task = Some(cx.spawn(async move |this, cx| {
             let lists = cx
-                .background_spawn(async move {
-                    let activities = client.activities_for_project(project_id)?;
-                    Ok::<_, crate::redmine::ApiError>((activities, client.issues(project_id)))
-                })
+                .background_spawn(async move { client.project_lists(project_id) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.project_lists_loaded(project_id, lists.ok(), cx)
@@ -839,16 +839,9 @@ impl EntryForm {
             .draft
             .hours_hint(day, self.daily)
             .map(|hours_hint| match hours_hint {
-                HoursHint::Error(HoursError::Invalid) => {
-                    hint(tr(cx, "invalid_number"), palette.danger)
+                HoursHint::Error(error) => {
+                    hint(hours_error_text(error, self.daily, cx), palette.danger)
                 }
-                HoursHint::Error(HoursError::NotPositive) => {
-                    hint(tr(cx, "hours_must_be_positive"), palette.danger)
-                }
-                HoursHint::Error(HoursError::AboveDaily) => hint(
-                    trf(cx, "hours_max_value", &[self.daily.format(lang).into()]),
-                    palette.danger,
-                ),
                 HoursHint::DayFullNoNewEntry => {
                     hint(tr(cx, "day_full_no_new_entry"), palette.warning)
                 }
@@ -919,14 +912,7 @@ impl EntryForm {
         let focused = self.comments_input.focus_handle(cx).is_focused(window);
         let editable = !self.loading && !self.global_loading;
         let length = comment_length(&self.draft.comments);
-        let counter = div()
-            .caption()
-            .text_color(if length > COMMENT_WARNING_CHARS {
-                palette.danger
-            } else {
-                palette.text_muted
-            })
-            .child(trf(cx, "char_count", &[length.into()]));
+        let counter = comment_counter(length, palette, cx);
         labelled_field(
             div()
                 .flex()

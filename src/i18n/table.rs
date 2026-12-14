@@ -213,8 +213,6 @@ pub(super) const FR: &[(&str, &str)] = &[
         "Ouvrir la page de téléchargement",
     ),
     ("update_download_for_os", "Télécharger pour cet OS"),
-    ("update_remind_later", "Rappeler plus tard"),
-    ("update_skip", "Ignorer"),
     (
         "update_no_download_available",
         "Aucun téléchargement disponible pour votre plateforme",
@@ -293,10 +291,6 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     ("bulk_entries_deleted", "%d saisies supprimées"),
     ("bulk_entries_updated", "%d saisies modifiées"),
-    (
-        "bulk_no_field_selected",
-        "Activez au moins un champ à modifier.",
-    ),
     ("help", "Aide"),
     ("help_title", "Aide"),
     ("help_search_placeholder", "Rechercher dans l'aide"),
@@ -334,7 +328,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("help_progress_title", "Suivi du mois"),
     (
         "help_progress_summary",
-        "En haut de la liste : les heures saisies sur les heures attendues, le pourcentage atteint, les heures restantes et le nombre de jours ouvrés. Un mois complet passe au vert, et un « Bravo ! » le salue.",
+        "En haut de la liste : les heures saisies sur les heures attendues, le pourcentage atteint, les heures restantes et le nombre de jours ouvrés. Un mois complet passe au vert, et la saisie qui le complète affiche un « Bravo ! » où ses jours ouvrés s'allument un à un.",
     ),
     (
         "help_progress_weeks",
@@ -413,6 +407,10 @@ pub(super) const FR: &[(&str, &str)] = &[
         "Cochez des saisies pour afficher la barre de sélection en haut de la liste ; « Tout désélectionner » la vide.",
     ),
     (
+        "help_bulk_edit_action",
+        "« Modifier » change d'un coup les saisies cochées : activez l'interrupteur de chaque champ à remplacer (projet, ticket, activité, heures, commentaires), les autres restent tels quels. Le ticket et l'activité ne se choisissent que pour des saisies d'un même projet, et un nouveau projet demande les deux.",
+    ),
+    (
         "help_bulk_delete_action",
         "« Supprimer » efface toutes les saisies cochées, après confirmation.",
     ),
@@ -440,7 +438,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("help_impersonation_title", "Saisir pour un collègue"),
     (
         "help_impersonation_body",
-        "Si votre compte Redmine est administrateur, votre nom dans le bandeau ouvre la liste des utilisateurs. Choisissez un collègue : ses saisies sont alors lues, créées, modifiées et supprimées à sa place. Un anneau coloré entoure son avatar, et l'infobulle indique « Connecté en tant que ». « Moi-même » revient à votre compte.",
+        "Si votre compte Redmine est administrateur, votre nom dans le bandeau ouvre la liste des utilisateurs, avec une recherche par nom ou identifiant, sans tenir compte des accents ; les flèches et Entrée choisissent sans la souris. Choisissez un collègue : ses saisies sont alors lues, créées, modifiées et supprimées à sa place. Un anneau coloré entoure son avatar, et l'infobulle indique « Connecté en tant que ». « Moi-même » revient à votre compte.",
     ),
     (
         "help_impersonation_absences",
@@ -462,6 +460,15 @@ pub(super) const FR: &[(&str, &str)] = &[
     (
         "help_settings_days",
         "Les heures par jour fixent ce qu'une journée doit compter. Les jours non travaillés sont exclus des jours ouvrés, des pourcentages et des flèches de date.",
+    ),
+    ("help_update_title", "Mises à jour"),
+    (
+        "help_update_badge",
+        "L'application cherche une nouvelle version au démarrage puis chaque jour. Quand il y en a une, une flèche marquée d'un point apparaît dans le bandeau.",
+    ),
+    (
+        "help_update_dialog",
+        "Elle ouvre les notes de version, avec « Ouvrir la page de téléchargement » et « Télécharger pour cet OS », qui ouvrent le navigateur.",
     ),
     ("help_shortcuts_title", "Raccourcis clavier"),
     ("help_shortcut_save", "Enregistrer la saisie en cours"),
@@ -848,8 +855,6 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("update_release_notes", "Release Notes"),
     ("update_open_release_page", "Open download page"),
     ("update_download_for_os", "Download for this OS"),
-    ("update_remind_later", "Remind Later"),
-    ("update_skip", "Skip"),
     (
         "update_no_download_available",
         "No download available for your platform",
@@ -916,10 +921,6 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     ("bulk_entries_deleted", "%d entries deleted"),
     ("bulk_entries_updated", "%d entries updated"),
-    (
-        "bulk_no_field_selected",
-        "Enable at least one field to modify.",
-    ),
     ("help", "Help"),
     ("help_title", "Help"),
     ("help_search_placeholder", "Search help"),
@@ -954,7 +955,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("help_progress_title", "Monthly progress"),
     (
         "help_progress_summary",
-        "Above the list: the hours logged out of the hours expected, the percentage reached, the hours left and the number of working days. A complete month turns green, with a “Well done!”.",
+        "Above the list: the hours logged out of the hours expected, the percentage reached, the hours left and the number of working days. A complete month turns green, and the entry that completes it shows a “Well done!” where its working days light up one by one.",
     ),
     (
         "help_progress_weeks",
@@ -1033,6 +1034,10 @@ pub(super) const EN: &[(&str, &str)] = &[
         "Check entries to show the selection bar above the list; “Clear selection” empties it.",
     ),
     (
+        "help_bulk_edit_action",
+        "“Edit” changes the checked entries at once: turn on the switch of each field to replace (project, issue, activity, hours, comments), the others stay as they are. The issue and activity can only be chosen for entries of one project, and a new project needs both.",
+    ),
+    (
         "help_bulk_delete_action",
         "“Delete” removes every checked entry, after a confirmation.",
     ),
@@ -1060,7 +1065,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("help_impersonation_title", "Log time for a colleague"),
     (
         "help_impersonation_body",
-        "If your Redmine account is an administrator, your name in the top bar opens the list of users. Choose a colleague: their entries are then read, created, edited and deleted on their behalf. A coloured ring circles their avatar, and the tooltip reads “Acting as”. “Myself” goes back to your own account.",
+        "If your Redmine account is an administrator, your name in the top bar opens the list of users, with a search by name or login that ignores accents; the arrows and Enter choose without the mouse. Choose a colleague: their entries are then read, created, edited and deleted on their behalf. A coloured ring circles their avatar, and the tooltip reads “Acting as”. “Myself” goes back to your own account.",
     ),
     (
         "help_impersonation_absences",
@@ -1082,6 +1087,15 @@ pub(super) const EN: &[(&str, &str)] = &[
     (
         "help_settings_days",
         "Daily hours set what a day must add up to. Non-working days are left out of working days, percentages and the date arrows.",
+    ),
+    ("help_update_title", "Updates"),
+    (
+        "help_update_badge",
+        "The app looks for a new version at launch, then every day. When there is one, an arrow with a dot shows in the top bar.",
+    ),
+    (
+        "help_update_dialog",
+        "It opens the release notes, with “Open download page” and “Download for this OS”, which open the browser.",
     ),
     ("help_shortcuts_title", "Keyboard shortcuts"),
     ("help_shortcut_save", "Save the current entry"),

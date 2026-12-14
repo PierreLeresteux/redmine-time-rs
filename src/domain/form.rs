@@ -138,15 +138,7 @@ impl Draft {
     }
 
     pub fn hours_error(&self, daily: Hours) -> Option<HoursError> {
-        if self.hours.is_empty() {
-            return None;
-        }
-        match self.parsed_hours() {
-            None => Some(HoursError::Invalid),
-            Some(hours) if hours <= Hours::ZERO => Some(HoursError::NotPositive),
-            Some(hours) if hours > daily => Some(HoursError::AboveDaily),
-            Some(_) => None,
-        }
+        typed_hours_error(&self.hours, daily)
     }
 
     pub fn hours_hint(&self, day: &DayView, daily: Hours) -> Option<HoursHint> {
@@ -226,6 +218,19 @@ impl Draft {
             issue: self.issue.clone()?,
             comments: Some(self.comments.clone()),
         })
+    }
+}
+
+/// What is wrong with typed hours; nothing while the field is empty.
+pub fn typed_hours_error(text: &str, daily: Hours) -> Option<HoursError> {
+    if text.is_empty() {
+        return None;
+    }
+    match Hours::parse(text) {
+        None => Some(HoursError::Invalid),
+        Some(hours) if hours <= Hours::ZERO => Some(HoursError::NotPositive),
+        Some(hours) if hours > daily => Some(HoursError::AboveDaily),
+        Some(_) => None,
     }
 }
 

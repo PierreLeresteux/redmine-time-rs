@@ -81,6 +81,7 @@ fn answer(server: &Mutex<Server>, request: &Request) -> Result<Response, Transpo
             let sent: Value = serde_json::from_str(request.body.as_deref().unwrap()).unwrap();
             if let Some(entry) = server.entries.iter_mut().find(|entry| entry["id"] == id) {
                 entry["hours"] = sent["time_entry"]["hours"].clone();
+                entry["comments"] = sent["time_entry"]["comments"].clone();
             }
             status(204, "")
         }
@@ -879,4 +880,182 @@ fn a_duplicate_is_listed_even_when_the_list_cannot_be_read_again(cx: &mut TestAp
             .count()
     });
     assert_eq!(2, on_the_day);
+}
+
+fn team() -> Vec<User> {
+    let user = |id, first_name: &str, last_name: &str, login: &str| User {
+        id,
+        first_name: first_name.into(),
+        last_name: last_name.into(),
+        login: login.into(),
+        admin: id == 7,
+    };
+    vec![
+        user(7, "Camille", "Démo", "demo"),
+        user(8, "Dominique", "Autre", "dautre"),
+        user(9, "Hélène", "Martin", "hmartin"),
+    ]
+}
+
+fn open_user_switcher(journey: &Journey, cx: &mut VisualTestContext) {
+    journey.view.update_in(cx, |view, window, cx| {
+        view.current_user = Some(team()[0].clone());
+        view.all_users = team();
+        view.toggle_user_switcher(true, window, cx);
+    });
+    cx.run_until_parked();
+}
+
+fn acting_as(journey: &Journey, cx: &mut VisualTestContext) -> Option<String> {
+    journey
+        .view
+        .read_with(cx, |view, _| view.impersonated_login())
+}
+
+fn switcher_is_open(journey: &Journey, cx: &mut VisualTestContext) -> bool {
+    journey
+        .view
+        .read_with(cx, |view, _| view.user_switcher.is_some())
+}
+
+#[gpui::test]
+fn a_colleague_found_without_accents_is_picked_with_enter(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    open_user_switcher(&journey, cx);
+
+    cx.simulate_input("helene");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+
+    assert_eq!(Some("hmartin".to_owned()), acting_as(&journey, cx));
+    assert!(!switcher_is_open(&journey, cx));
+}
+
+#[gpui::test]
+fn the_arrows_move_through_the_users_and_back_to_oneself(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    open_user_switcher(&journey, cx);
+    cx.simulate_keystrokes("down down enter");
+    cx.run_until_parked();
+    assert_eq!(Some("hmartin".to_owned()), acting_as(&journey, cx));
+
+    open_user_switcher(&journey, cx);
+    cx.simulate_keystrokes("down up enter");
+    cx.run_until_parked();
+    assert_eq!(None, acting_as(&journey, cx));
+}
+
+#[gpui::test]
+fn enter_picks_nobody_when_the_search_finds_nobody(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    open_user_switcher(&journey, cx);
+
+    cx.simulate_input("zzz");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert!(switcher_is_open(&journey, cx));
+
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+    assert!(!switcher_is_open(&journey, cx));
+    assert_eq!(None, acting_as(&journey, cx));
+}
+
+#[gpui::test]
+fn a_bulk_edit_writes_its_change_to_every_checked_entry_only(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    let first = saved_entry(&journey, cx);
+    let second_day = next_weekday(first.date);
+    journey.view.update(cx, |view, cx| {
+        view.save_entry(support_entry(second_day), cx)
+    });
+    cx.run_until_parked();
+    journey.view.update(cx, |view, cx| {
+        view.save_entry(support_entry(next_weekday(second_day)), cx)
+    });
+    cx.run_until_parked();
+    let second = journey.view.read_with(cx, |view, _| {
+        view.entries
+            .iter()
+            .find(|entry| entry.date == second_day)
+            .cloned()
+            .unwrap()
+    });
+
+    journey.view.update(cx, |view, cx| {
+        view.selected_ids
+            .extend([first.id.unwrap(), second.id.unwrap()]);
+        let change = BulkChange {
+            hours: Some(Hours::of(3.5)),
+            comments: Some("Revue de code".into()),
+            ..BulkChange::default()
+        };
+        view.bulk_update(change, cx);
+    });
+    cx.run_until_parked();
+
+    let written: Vec<Value> = journey
+        .transport
+        .recorded()
+        .iter()
+        .filter(|request| request.method == Method::Put)
+        .map(|request| serde_json::from_str(request.body.as_deref().unwrap()).unwrap())
+        .collect();
+    assert_eq!(2, written.len());
+    for body in &written {
+        assert_eq!(json!(3.5), body["time_entry"]["hours"]);
+        assert_eq!(json!("Revue de code"), body["time_entry"]["comments"]);
+        assert_eq!(json!(202), body["time_entry"]["issue_id"]);
+    }
+    assert!(checked(&journey, cx).is_empty());
+    let comments: Vec<Option<String>> = journey.view.read_with(cx, |view, _| {
+        view.entries
+            .iter()
+            .map(|entry| entry.comments.clone())
+            .collect()
+    });
+    assert_eq!(
+        2,
+        comments
+            .iter()
+            .filter(|c| c.as_deref() == Some("Revue de code"))
+            .count()
+    );
+    assert_eq!(
+        1,
+        comments
+            .iter()
+            .filter(|c| c.as_deref() == Some("Point d'équipe"))
+            .count()
+    );
+}
+
+#[gpui::test]
+fn a_found_update_stays_offered_when_a_later_check_fails(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    let release = r#"{"tag_name":"v99.0.0","html_url":"https://example.test/releases/v99.0.0","body":"Notes","assets":[]}"#;
+    let transport: Arc<dyn crate::http::Transport> =
+        Arc::new(FakeTransport::new(move |_| ok(release)));
+    journey
+        .view
+        .update(cx, |view, cx| view.start_update_checks(transport, cx));
+    cx.run_until_parked();
+    let offered = |cx: &mut VisualTestContext| {
+        journey.view.read_with(cx, |view, _| {
+            view.update.as_ref().map(|update| update.version.clone())
+        })
+    };
+    assert_eq!(Some("99.0.0".to_owned()), offered(cx));
+
+    journey.view.update(cx, |view, cx| {
+        view.update_checked(Err(crate::update::CheckError::Status(403)), cx)
+    });
+
+    assert_eq!(Some("99.0.0".to_owned()), offered(cx));
+    let warned = journey.view.read_with(cx, |view, _| {
+        view.toasts
+            .iter()
+            .any(|toast| toast.kind == ToastKind::Warning)
+    });
+    assert!(warned);
 }

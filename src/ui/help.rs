@@ -3,9 +3,9 @@
 use std::ops::Range;
 
 use gpui::{
-    Action, App, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, HighlightStyle,
-    Hsla, KeyBinding, ScrollHandle, SharedString, Stateful, StyledText, Subscription, Window,
-    actions, div, point, prelude::*, px,
+    Action, App, Context, Div, Entity, FocusHandle, Focusable as _, FontWeight, Hsla, KeyBinding,
+    ScrollHandle, SharedString, Stateful, StyledText, Subscription, Window, actions, div, point,
+    prelude::*, px,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle};
@@ -14,6 +14,7 @@ use gpui_kit::component::kbd::Kbd;
 use gpui_kit::component::{Icon, Sizable as _};
 
 use super::main_view::{self, CurrentMonth, NextMonth, PreviousMonth};
+use super::search::{Query, highlighted, merged};
 use super::theme::{RADIUS_MD, Theme, Typography as _, theme, tr, trf};
 use super::widgets::dialog_title;
 use super::{entry_form, entry_form::Save};
@@ -65,7 +66,7 @@ struct Topic {
 use Block::{Item, Shortcuts, Text};
 use Tint::{Accent, Danger, Highlight, Muted, Success, Warning};
 
-const TOPICS: [Topic; 10] = [
+const TOPICS: [Topic; 11] = [
     Topic {
         title: "help_overview_title",
         icon: IconName::LayoutDashboard,
@@ -133,6 +134,7 @@ const TOPICS: [Topic; 10] = [
         icon: IconName::ListChecks,
         blocks: &[
             Item(IconName::ListChecks, Accent, "help_bulk_select"),
+            Item(IconName::SquarePen, Highlight, "help_bulk_edit_action"),
             Item(IconName::Trash, Danger, "help_bulk_delete_action"),
         ],
     },
@@ -166,6 +168,14 @@ const TOPICS: [Topic; 10] = [
         ],
     },
     Topic {
+        title: "help_update_title",
+        icon: IconName::CircleArrowUp,
+        blocks: &[
+            Item(IconName::CircleArrowUp, Accent, "help_update_badge"),
+            Item(IconName::Download, Highlight, "help_update_dialog"),
+        ],
+    },
+    Topic {
         title: "help_shortcuts_title",
         icon: IconName::Keyboard,
         blocks: &[Shortcuts],
@@ -192,67 +202,6 @@ fn shortcut_rows(window: &Window) -> [(Option<Kbd>, &'static str); 5] {
             "help_shortcut_today",
         ),
     ]
-}
-
-#[derive(Default)]
-struct Query(Vec<Vec<char>>);
-
-impl Query {
-    fn parse(text: &str) -> Query {
-        Query(
-            text.split_whitespace()
-                .map(|word| word.chars().map(fold).collect())
-                .collect(),
-        )
-    }
-
-    fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    fn occurrences(&self, text: &str) -> Vec<Vec<Range<usize>>> {
-        let chars: Vec<(usize, char)> = text.char_indices().map(|(at, c)| (at, fold(c))).collect();
-        let end_of = |index: usize| chars.get(index).map_or(text.len(), |(at, _)| *at);
-        self.0
-            .iter()
-            .map(|word| {
-                chars
-                    .windows(word.len())
-                    .enumerate()
-                    .filter(|(_, window)| window.iter().map(|(_, c)| c).eq(word.iter()))
-                    .map(|(start, _)| chars[start].0..end_of(start + word.len()))
-                    .collect()
-            })
-            .collect()
-    }
-}
-
-// Lower case without accents, so that "conges" finds "Congés"; one char for one, to map matches back onto the text.
-fn fold(c: char) -> char {
-    match c.to_lowercase().next().unwrap_or(c) {
-        'à' | 'á' | 'â' | 'ä' => 'a',
-        'ç' => 'c',
-        'é' | 'è' | 'ê' | 'ë' => 'e',
-        'î' | 'ï' | 'í' => 'i',
-        'ô' | 'ö' | 'ó' => 'o',
-        'ù' | 'û' | 'ü' | 'ú' => 'u',
-        'ÿ' => 'y',
-        '’' => '\'',
-        folded => folded,
-    }
-}
-
-fn merged(occurrences: Vec<Vec<Range<usize>>>) -> Vec<Range<usize>> {
-    let mut ranges: Vec<Range<usize>> = occurrences.into_iter().flatten().collect();
-    ranges.sort_by_key(|range| range.start);
-    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
-    for range in ranges {
-        match merged.last_mut() {
-            Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-            _ => merged.push(range),
-        }
-    }
-    merged
 }
 
 struct Marked {
@@ -292,11 +241,8 @@ impl ShownTopic {
 fn show_topic(index: usize, query: &Query, window: &Window, cx: &App) -> Option<ShownTopic> {
     let topic = &TOPICS[index];
     let title = tr(cx, topic.title);
-    let named = query
-        .occurrences(&title)
-        .iter()
-        .all(|places| !places.is_empty());
-    let mut found = vec![false; query.0.len()];
+    let named = query.marks(&title).is_some();
+    let mut found = vec![false; query.word_count()];
     let mut mark = |text: SharedString| {
         let occurrences = query.occurrences(&text);
         for (seen, places) in found.iter_mut().zip(&occurrences) {
@@ -524,13 +470,7 @@ impl HelpDialog {
 }
 
 fn marked(text: Marked, palette: &Theme) -> StyledText {
-    let style = HighlightStyle {
-        background_color: Some(palette.warning_soft),
-        color: Some(palette.on_warning_soft),
-        font_weight: Some(FontWeight::SEMIBOLD),
-        ..Default::default()
-    };
-    StyledText::new(text.text).with_highlights(text.marks.into_iter().map(|range| (range, style)))
+    highlighted(text.text, text.marks, palette)
 }
 
 fn render_topic(topic: ShownTopic, heading: bool, palette: &Theme) -> Div {
@@ -691,30 +631,6 @@ mod tests {
     use super::*;
     use crate::domain::Language;
     use crate::i18n;
-
-    fn found(query: &str, text: &str) -> Vec<&'static str> {
-        let text: &'static str = Box::leak(text.to_owned().into_boxed_str());
-        merged(Query::parse(query).occurrences(text))
-            .into_iter()
-            .map(|range| &text[range])
-            .collect()
-    }
-
-    #[test]
-    fn the_search_ignores_case_and_accents() {
-        assert_eq!(vec!["Congés"], found("conges", "Les Congés payés"));
-        assert_eq!(vec!["été", "ETE"], found("ete", "un été, un ETE"));
-    }
-
-    #[test]
-    fn each_word_is_found_on_its_own() {
-        assert_eq!(vec!["jour", "RTT"], found("rtt jour", "Un jour de RTT"));
-    }
-
-    #[test]
-    fn overlapping_words_make_one_mark() {
-        assert_eq!(vec!["absence"], found("abs sence", "une absence"));
-    }
 
     #[test]
     fn every_text_of_the_help_is_translated() {

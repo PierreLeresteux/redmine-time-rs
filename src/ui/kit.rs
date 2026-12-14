@@ -13,9 +13,10 @@ use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::{Theme as KitTheme, ThemeColor, ThemeMode, ThemeRegistry};
 
-use super::theme::{RADIUS_MD, RADIUS_SM, Theme, tr};
+use super::theme::{RADIUS_MD, RADIUS_SM, Theme, Typography as _, language, tr, trf};
 use super::widgets::{field_label, labelled_field};
-use crate::domain::{Activity, Issue, Project};
+use crate::domain::form::{COMMENT_WARNING_CHARS, HoursError};
+use crate::domain::{Activity, Hours, Issue, Project};
 
 // The kit's components draw with these too, and must keep the palette's contrast floors.
 fn write_palette(colors: &mut ThemeColor, palette: Theme) {
@@ -390,6 +391,26 @@ pub fn choice_field<T: SearchableListItem<Value = i32> + 'static>(
 
 pub fn text_input(state: &Entity<InputState>, error: bool, palette: &Theme) -> Input {
     Input::new(state).when(error, |input| input.border_color(palette.danger))
+}
+
+pub fn hours_error_text(error: HoursError, daily: Hours, cx: &App) -> SharedString {
+    match error {
+        HoursError::Invalid => tr(cx, "invalid_number"),
+        HoursError::NotPositive => tr(cx, "hours_must_be_positive"),
+        HoursError::AboveDaily => trf(cx, "hours_max_value", &[daily.format(language(cx)).into()]),
+    }
+}
+
+pub fn comment_counter(length: usize, palette: &Theme, cx: &App) -> Div {
+    let color = if length > COMMENT_WARNING_CHARS {
+        palette.danger
+    } else {
+        palette.text_muted
+    };
+    div()
+        .caption()
+        .text_color(color)
+        .child(trf(cx, "char_count", &[length.into()]))
 }
 
 #[cfg(test)]

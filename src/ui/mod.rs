@@ -1,13 +1,17 @@
 pub mod absence_mapping;
 pub mod absences;
 pub mod assets;
+pub mod bulk_edit;
+mod celebration;
 pub mod config_dialog;
 pub mod date_picker;
 pub mod entry_form;
 pub mod help;
 pub mod kit;
 pub mod main_view;
+mod search;
 pub mod theme;
+pub mod user_switcher;
 pub mod widgets;
 
 use std::sync::{Arc, Mutex};
@@ -61,7 +65,11 @@ pub fn run(store: ConfigStore) {
         let client = Arc::new(RedmineClient::new(&config.redmine_uri, &config.api_key));
         let (lucca, sessions) = lucca_setup();
         cx.open_window(options, move |window, cx| {
-            let view = cx.new(|cx| MainView::new(store, client, lucca, sessions, window, cx));
+            let view = cx.new(|cx| {
+                let mut view = MainView::new(store, client, lucca, sessions, window, cx);
+                view.start_update_checks(Arc::new(UreqTransport::new(false)), cx);
+                view
+            });
             cx.new(|cx| Root::new(view, window, cx))
         })
         .detach_and_log_err(cx);

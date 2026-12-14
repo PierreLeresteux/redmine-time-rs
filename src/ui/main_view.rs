@@ -16,6 +16,7 @@ use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::empty::{Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::popover::Popover;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::spinner::Spinner;
@@ -26,6 +27,8 @@ use gpui_kit::component::{
 use jiff::civil::{Date, DateTime};
 
 use super::absences::{AbsencesContext, AbsencesDialog, AbsencesEvent};
+use super::bulk_edit::{BulkEditDialog, BulkEditEvent};
+use super::celebration::{self, Celebration};
 use super::config_dialog::{ConfigDialog, ConfigDialogEvent};
 use super::date_picker::{DatePicked, DatePicker};
 use super::entry_form::{EntryForm, FormEvent};
@@ -34,10 +37,12 @@ use super::theme::{
     RADIUS_LG, RADIUS_MD, RADIUS_SM, Theme, Typography, UiLanguage, baseline_lift, language, theme,
     tr, trf,
 };
+use super::user_switcher::{SwitcherEvent, UserSwitcher};
 use super::widgets::{
     ButtonKind, button, dialog_actions, dialog_title, icon_button, modal, tooltip,
 };
 use crate::config::{Config, ConfigStore};
+use crate::domain::bulk::BulkChange;
 use crate::domain::calendar::{YearMonth, iso_week_number, today, week_start};
 use crate::domain::day_copy::DayCopy;
 use crate::domain::entries::{
@@ -47,12 +52,14 @@ use crate::domain::entries::{
 use crate::domain::progress::{MonthProgress, WeeklyProgress, weekly_progress};
 use crate::domain::work_hours::is_day_full;
 use crate::domain::{Hours, TimeEntry, User};
+use crate::http::Transport;
 use crate::i18n;
 use crate::lucca::LuccaClient;
 use crate::lucca::absences::MatchCache;
 use crate::lucca::session::SessionStore;
 use crate::lucca::targets::load_targets;
 use crate::redmine::{ApiError, RedmineClient};
+use crate::update::{self, UpdateInfo};
 
 actions!(
     main_view,
@@ -62,7 +69,7 @@ actions!(
 pub(super) const CONTEXT: &str = "MainView";
 const DIALOG_CONTEXT: &str = "MainViewDialog";
 const TOAST_DURATION: Duration = Duration::from_secs(4);
-const CELEBRATION_DURATION: Duration = Duration::from_secs(4);
+const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -112,6 +119,7 @@ enum Dialog {
     },
     ConfirmDelete(TimeEntry),
     BulkDelete,
+    BulkEdit(Entity<BulkEditDialog>),
     DuplicateRange {
         entry: TimeEntry,
         from: Entity<DatePicker>,
@@ -120,6 +128,7 @@ enum Dialog {
     Config(Entity<ConfigDialog>),
     Absences(Entity<AbsencesDialog>),
     Help(Entity<HelpDialog>),
+    Update,
 }
 
 impl Dialog {
@@ -167,12 +176,14 @@ pub struct MainView {
     current_user: Option<User>,
     all_users: Vec<User>,
     impersonated: Option<User>,
+    user_switcher: Option<(Entity<UserSwitcher>, Subscription)>,
     dialog: Option<Dialog>,
     pending_leave: Option<Leave>,
     pane: Pane,
     toasts: Vec<Toast>,
     next_toast_id: u64,
-    celebrating: bool,
+    celebration: Option<(Celebration, Task<()>)>,
+    update: Option<UpdateInfo>,
     list_scroll: ScrollHandle,
     scroll_to_selected_week: bool,
     now: DateTime,
@@ -233,12 +244,14 @@ impl MainView {
             current_user: None,
             all_users: Vec::new(),
             impersonated: None,
+            user_switcher: None,
             dialog: None,
             pending_leave: None,
             pane: Pane::default(),
             toasts: Vec::new(),
             next_toast_id: 0,
-            celebrating: false,
+            celebration: None,
+            update: None,
             list_scroll: ScrollHandle::new(),
             scroll_to_selected_week: false,
             now: jiff::Zoned::now().datetime(),
@@ -674,15 +687,15 @@ impl MainView {
         if !self.month_progress().just_completed(previous_total) {
             return;
         }
-        self.celebrating = true;
-        cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(CELEBRATION_DURATION).await;
+        let celebration = Celebration::new(self.month, &self.config.non_working_iso_days);
+        let end = cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(celebration::DURATION).await;
             let _ = this.update(cx, |this, cx| {
-                this.celebrating = false;
+                this.celebration = None;
                 cx.notify();
             });
-        })
-        .detach();
+        });
+        self.celebration = Some((celebration, end));
         cx.notify();
     }
 
@@ -724,47 +737,50 @@ impl MainView {
             );
             return;
         }
+        let write = move |client: &RedmineClient, date: &Date| {
+            client.create_time_entry(&TimeEntry {
+                id: None,
+                date: *date,
+                ..entry.clone()
+            })
+        };
+        self.write_entries(dates, write, Self::entries_duplicated, cx);
+    }
+
+    fn entries_duplicated(&mut self, created: &[TimeEntry], cx: &mut Context<Self>) {
+        let message = if created.len() == 1 {
+            tr(cx, "entry_created")
+        } else {
+            trf(cx, "duplicate_entries_created", &[created.len().into()])
+        };
+        self.toast(ToastKind::Success, message, cx);
+    }
+
+    // Writes `items` in parallel, then reads the month again: what was written before one was refused stays written.
+    fn write_entries<T: Send + Sync + 'static>(
+        &mut self,
+        items: Vec<T>,
+        write: impl Fn(&RedmineClient, &T) -> Result<TimeEntry, ApiError> + Send + Sync + 'static,
+        written: fn(&mut Self, &[TimeEntry], &mut Context<Self>),
+        cx: &mut Context<Self>,
+    ) {
         let client = self.client.clone();
         let started_in = self.month;
         let previous_total = self.total_hours();
         self.spawn_write(cx, async move |this, cx| {
-            let outcomes: Vec<Result<TimeEntry, ApiError>> = cx
+            let (entries, failure) = cx
                 .background_spawn({
                     let client = client.clone();
-                    async move {
-                        std::thread::scope(|scope| {
-                            let handles: Vec<_> = dates
-                                .iter()
-                                .map(|date| {
-                                    let copy = TimeEntry {
-                                        id: None,
-                                        date: *date,
-                                        ..entry.clone()
-                                    };
-                                    let client = &client;
-                                    scope.spawn(move || client.create_time_entry(&copy))
-                                })
-                                .collect();
-                            handles
-                                .into_iter()
-                                .map(|handle| handle.join().expect("duplicate panicked"))
-                                .collect()
-                        })
-                    }
+                    async move { write_all(&items, |item| write(&client, item)) }
                 })
                 .await;
-            let (created, failures): (Vec<_>, Vec<_>) =
-                outcomes.into_iter().partition(Result::is_ok);
-            let created: Vec<TimeEntry> = created.into_iter().flatten().collect();
-            let failure = failures.into_iter().find_map(Result::err);
             let Ok(scope) = this.read_with(cx, |this, _| this.list_scope()) else {
                 return;
             };
             let month = scope.month;
-            // Copies made before one was refused exist all the same, so the list is read again for them too.
-            let refreshed = match created.len() {
-                0 => None,
-                _ => Some(
+            let refreshed = match entries.is_empty() {
+                true => None,
+                false => Some(
                     cx.background_spawn(async move { client.time_entries_for_month(month) })
                         .await,
                 ),
@@ -774,37 +790,23 @@ impl MainView {
                 if let Some(error) = &failure {
                     this.handle_error(error, cx);
                 }
-                if let Some(refreshed) = refreshed {
-                    this.entries_duplicated(created, scope, refreshed, previous_total, cx);
+                let Some(refreshed) = refreshed else {
+                    return;
+                };
+                let refresh = this.take_refresh(scope, refreshed, cx);
+                if refresh == Refresh::Failed {
+                    this.list_written(&entries);
                 }
+                written(this, &entries, cx);
+                this.sync_form(cx);
+                if refresh == Refresh::Shown
+                    && let Some(previous_total) = previous_total
+                {
+                    this.celebrate_if_completed(previous_total, cx);
+                }
+                cx.notify();
             });
         });
-    }
-
-    fn entries_duplicated(
-        &mut self,
-        created: Vec<TimeEntry>,
-        scope: ListScope,
-        refreshed: Result<Vec<TimeEntry>, ApiError>,
-        previous_total: Option<Hours>,
-        cx: &mut Context<Self>,
-    ) {
-        let refresh = self.take_refresh(scope, refreshed, cx);
-        if refresh == Refresh::Failed {
-            self.list_written(&created);
-        }
-        self.sync_form(cx);
-        let message = if created.len() == 1 {
-            tr(cx, "entry_created")
-        } else {
-            trf(cx, "duplicate_entries_created", &[created.len().into()])
-        };
-        self.toast(ToastKind::Success, message, cx);
-        if refresh == Refresh::Shown
-            && let Some(previous_total) = previous_total
-        {
-            self.celebrate_if_completed(previous_total, cx);
-        }
     }
 
     // Otherwise the list misses entries just written, and the form would offer to write them again.
@@ -968,6 +970,66 @@ impl MainView {
         cx.notify();
     }
 
+    fn open_bulk_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let selected: Vec<TimeEntry> = self.selected_entries();
+        if selected.is_empty() {
+            return;
+        }
+        let (client, daily) = (self.client.clone(), self.daily());
+        let dialog = cx.new(|cx| BulkEditDialog::new(&selected, client, daily, window, cx));
+        self._subscriptions.push(cx.subscribe(
+            &dialog,
+            |this: &mut Self, _, event: &BulkEditEvent, cx| {
+                this.dialog = None;
+                if let BulkEditEvent::Apply(change) = event {
+                    this.bulk_update(change.clone(), cx);
+                }
+                cx.notify();
+            },
+        ));
+        self.dialog = Some(Dialog::BulkEdit(dialog));
+        cx.notify();
+    }
+
+    fn selected_entries(&self) -> Vec<TimeEntry> {
+        self.entries
+            .iter()
+            .filter(|entry| entry.id.is_some_and(|id| self.selected_ids.contains(&id)))
+            .cloned()
+            .collect()
+    }
+
+    fn bulk_update(&mut self, change: BulkChange, cx: &mut Context<Self>) {
+        let changed: Vec<TimeEntry> = self
+            .selected_entries()
+            .iter()
+            .map(|entry| change.apply(entry))
+            .collect();
+        if changed.is_empty() {
+            return;
+        }
+        self.selected_ids.clear();
+        let write = |client: &RedmineClient, entry: &TimeEntry| client.update_time_entry(entry);
+        self.write_entries(changed, write, Self::entries_updated, cx);
+        cx.notify();
+    }
+
+    fn entries_updated(&mut self, updated: &[TimeEntry], cx: &mut Context<Self>) {
+        // The form would otherwise save the entry it shows as it was before the change.
+        let form = self.form.read(cx);
+        let shown = form
+            .editing_id()
+            .filter(|_| !form.has_changes())
+            .and_then(|id| self.entries.iter().find(|entry| entry.id == Some(id)))
+            .cloned();
+        if let Some(entry) = shown {
+            self.form
+                .update(cx, |form, cx| form.open_entry(Some(&entry), None, cx));
+        }
+        let message = trf(cx, "bulk_entries_updated", &[updated.len().into()]);
+        self.toast(ToastKind::Success, message, cx);
+    }
+
     /// A refused entry is a toast the user can act on; anything else opens the error dialog.
     fn handle_error(&mut self, error: &ApiError, cx: &mut Context<Self>) {
         if error.is_validation() {
@@ -1045,6 +1107,46 @@ impl MainView {
             .collect();
         self.form
             .update(cx, |form, cx| form.set_absence_issue_ids(ids, cx));
+    }
+
+    /// Looks for a newer release now, then once a day; a found update shows as a button in the top bar.
+    pub fn start_update_checks(&mut self, transport: Arc<dyn Transport>, cx: &mut Context<Self>) {
+        self._tasks.push(cx.spawn(async move |this, cx| {
+            loop {
+                let transport = transport.clone();
+                let checked = cx
+                    .background_spawn(async move {
+                        update::check(transport.as_ref(), update::CURRENT_VERSION)
+                    })
+                    .await;
+                let shown = this.update(cx, |this, cx| this.update_checked(checked, cx));
+                if shown.is_err() {
+                    break;
+                }
+                cx.background_executor().timer(UPDATE_CHECK_INTERVAL).await;
+            }
+        }));
+    }
+
+    fn update_checked(
+        &mut self,
+        checked: Result<Option<UpdateInfo>, update::CheckError>,
+        cx: &mut Context<Self>,
+    ) {
+        match checked {
+            Ok(found) => {
+                self.update = found;
+                if self.update.is_none() && matches!(self.dialog, Some(Dialog::Update)) {
+                    self.dialog = None;
+                }
+            }
+            // An update found earlier stays offered.
+            Err(error) => {
+                log::warn!("Update check failed: {error}");
+                self.toast(ToastKind::Warning, tr(cx, "update_check_failed"), cx);
+            }
+        }
+        cx.notify();
     }
 
     fn open_help(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1295,11 +1397,44 @@ impl MainView {
                     .when(layout == Layout::Wide, |row| {
                         row.child(self.render_today(palette, cx).mr_3())
                     })
+                    .children(self.render_update_button(palette, cx))
                     .child(absences)
                     .child(help)
                     .child(settings)
                     .children(self.render_user(layout, palette, cx)),
             )
+    }
+
+    fn render_update_button(&self, palette: &Theme, cx: &mut Context<Self>) -> Option<Div> {
+        let update = self.update.as_ref()?;
+        let label = format!(
+            "{} · {}",
+            tr(cx, "update_available_title"),
+            trf(
+                cx,
+                "update_version_format",
+                &[update.version.clone().into()]
+            )
+        );
+        let button = Button::new("update")
+            .icon(icon(IconName::CircleArrowUp).text_color(palette.accent))
+            .ghost()
+            .tooltip(label.clone())
+            .accessibility_label(label)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.dialog = Some(Dialog::Update);
+                cx.notify();
+            }));
+        let dot = div()
+            .absolute()
+            .top(px(6.))
+            .right(px(6.))
+            .size(px(7.))
+            .rounded_full()
+            .border_1()
+            .border_color(palette.surface)
+            .bg(palette.accent);
+        Some(div().relative().child(button).child(dot))
     }
 
     fn render_today(&self, palette: &Theme, cx: &App) -> Div {
@@ -1361,6 +1496,46 @@ impl MainView {
             tr(cx, "switch_user").to_string()
         };
         let view = cx.entity().downgrade();
+        let switcher = self
+            .user_switcher
+            .as_ref()
+            .map(|(switcher, _)| switcher.clone());
+        let focus = switcher
+            .as_ref()
+            .map(|switcher| switcher.read(cx).search_focus(cx));
+        let trigger = Button::new("user")
+            .ghost()
+            .child(identity)
+            .child(icon(IconName::ChevronDown).xsmall())
+            .tooltip(label.clone())
+            .accessibility_label(label);
+        Some(
+            Popover::new("user-switcher")
+                .anchor(Anchor::TopRight)
+                .open(switcher.is_some())
+                .on_open_change(move |open, window, cx| {
+                    let _ =
+                        view.update(cx, |this, cx| this.toggle_user_switcher(*open, window, cx));
+                })
+                .when_some(focus, |popover, focus| popover.track_focus(&focus))
+                .trigger(trigger)
+                .content(move |_, _, _| match &switcher {
+                    Some(switcher) => switcher.clone().into_any_element(),
+                    None => div().into_any_element(),
+                })
+                .into_any_element(),
+        )
+    }
+
+    fn toggle_user_switcher(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if !open {
+            self.user_switcher = None;
+            cx.notify();
+            return;
+        }
+        let Some(real) = self.current_user.as_ref() else {
+            return;
+        };
         let users: Vec<User> = self
             .all_users
             .iter()
@@ -1368,40 +1543,20 @@ impl MainView {
             .cloned()
             .collect();
         let chosen = self.impersonated.as_ref().map(|user| user.id);
-        Some(
-            Button::new("user")
-                .ghost()
-                .child(identity)
-                .child(icon(IconName::ChevronDown).xsmall())
-                .tooltip(label.clone())
-                .accessibility_label(label)
-                .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, _, cx| {
-                    let pick = |user: Option<User>| {
-                        let view = view.clone();
-                        move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                            let leave = Leave::Impersonate(user.clone());
-                            let _ = view.update(cx, |this, cx| this.leave(leave, cx));
-                        }
-                    };
-                    let menu = menu
-                        .max_h(px(420.))
-                        .scrollable(true)
-                        .item(
-                            PopupMenuItem::new(tr(cx, "impersonate_self"))
-                                .checked(chosen.is_none())
-                                .on_click(pick(None)),
-                        )
-                        .separator();
-                    users.iter().fold(menu, |menu, user| {
-                        menu.item(
-                            PopupMenuItem::new(user.display_name())
-                                .checked(chosen == Some(user.id))
-                                .on_click(pick(Some(user.clone()))),
-                        )
-                    })
-                })
-                .into_any_element(),
-        )
+        let switcher = cx.new(|cx| UserSwitcher::new(users, chosen, window, cx));
+        window.focus(&switcher.read(cx).search_focus(cx), cx);
+        let events = cx.subscribe(
+            &switcher,
+            |this: &mut Self, _, event: &SwitcherEvent, cx| {
+                this.user_switcher = None;
+                if let SwitcherEvent::Picked(user) = event {
+                    this.leave(Leave::Impersonate(user.clone()), cx);
+                }
+                cx.notify();
+            },
+        );
+        self.user_switcher = Some((switcher, events));
+        cx.notify();
     }
 
     fn render_summary(&self, palette: &Theme, window: &Window, cx: &mut Context<Self>) -> Div {
@@ -1641,6 +1796,17 @@ impl MainView {
                                     cx.notify();
                                 }),
                             )
+                            .small(),
+                        )
+                        .child(
+                            button(
+                                "bulk-edit",
+                                tr(cx, "bulk_edit"),
+                                ButtonKind::Outlined,
+                                true,
+                                cx.listener(|this, _, window, cx| this.open_bulk_edit(window, cx)),
+                            )
+                            .icon(icon(IconName::SquarePen))
                             .small(),
                         )
                         .child(
@@ -2240,6 +2406,8 @@ impl MainView {
                         ])),
                 )
             }
+            Dialog::Update => self.render_update(self.update.as_ref()?, palette, cx),
+            Dialog::BulkEdit(dialog) => modal("bulk-edit-dialog", 600., palette, dialog.clone()),
             Dialog::Config(dialog) => modal("config-dialog", 560., palette, dialog.clone()),
             Dialog::Absences(dialog) => modal("absences-dialog", 960., palette, dialog.clone()),
         })
@@ -2268,6 +2436,118 @@ impl MainView {
                     cx.listener(|this, _, window, cx| this.close_dialog(&CloseDialog, window, cx)),
                 )
                 .into_any_element()])),
+        )
+    }
+
+    fn render_update(
+        &self,
+        update: &UpdateInfo,
+        palette: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .justify_center()
+                    .size(px(40.))
+                    .rounded(RADIUS_MD)
+                    .bg(palette.accent_soft)
+                    .child(icon(IconName::Rocket).text_color(palette.on_accent_soft)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .child(dialog_title(tr(cx, "update_available_title")))
+                    .child(div().body().text_color(palette.text_muted).child(trf(
+                        cx,
+                        "update_version_format",
+                        &[update.version.clone().into()],
+                    ))),
+            );
+        let notes = (!update.notes.is_empty()).then(|| {
+            div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child(div().heading().child(tr(cx, "update_release_notes")))
+                .child(
+                    div()
+                        .id("update-notes")
+                        .max_h(px(200.))
+                        .overflow_y_scroll()
+                        .p_3()
+                        .rounded(RADIUS_SM)
+                        .bg(palette.muted)
+                        .body()
+                        .text_color(palette.text_muted)
+                        .child(update.notes.clone()),
+                )
+        });
+        let no_download = update.download_url.is_none().then(|| {
+            div()
+                .p_2()
+                .rounded(RADIUS_SM)
+                .bg(palette.danger_soft)
+                .body()
+                .text_color(palette.on_danger_soft)
+                .child(tr(cx, "update_no_download_available"))
+        });
+        let page = update.release_page.clone();
+        let mut actions = vec![
+            button(
+                "update-close",
+                tr(cx, "close"),
+                ButtonKind::Text,
+                true,
+                cx.listener(|this, _, _, cx| {
+                    this.dialog = None;
+                    cx.notify();
+                }),
+            )
+            .into_any_element(),
+            button(
+                "update-page",
+                tr(cx, "update_open_release_page"),
+                ButtonKind::Outlined,
+                true,
+                move |_, _, cx| cx.open_url(&page),
+            )
+            .icon(icon(IconName::ExternalLink))
+            .into_any_element(),
+        ];
+        if let Some(download) = update.download_url.clone() {
+            actions.push(
+                button(
+                    "update-download",
+                    tr(cx, "update_download_for_os"),
+                    ButtonKind::Filled,
+                    true,
+                    move |_, _, cx| cx.open_url(&download),
+                )
+                .icon(icon(IconName::Download))
+                .into_any_element(),
+            );
+        }
+        modal(
+            "update-dialog",
+            600.,
+            palette,
+            div()
+                .flex()
+                .flex_col()
+                .gap_4()
+                .child(header)
+                .child(div().h(px(1.)).bg(palette.border))
+                .children(notes)
+                .children(no_download)
+                .child(dialog_actions(actions)),
         )
     }
 
@@ -2402,7 +2682,12 @@ impl MainView {
             }))
     }
 
-    fn render_overlays(&self, palette: &Theme, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn render_overlays(
+        &self,
+        palette: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let mut overlays = Vec::new();
         if self.global_loading {
             overlays.push(
@@ -2433,51 +2718,8 @@ impl MainView {
                     .into_any_element(),
             );
         }
-        if self.celebrating {
-            overlays.push(
-                div()
-                    .absolute()
-                    .top(px(72.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .px_5()
-                            .py_3()
-                            .rounded(RADIUS_LG)
-                            .border_1()
-                            .border_color(palette.success)
-                            .bg(palette.raised)
-                            .shadow_lg()
-                            .child(
-                                icon(IconName::CircleCheck)
-                                    .large()
-                                    .text_color(palette.success),
-                            )
-                            .child(
-                                div()
-                                    .flex()
-                                    .flex_col()
-                                    .child(
-                                        div()
-                                            .title()
-                                            .child(tr(cx, "month_completed_celebration_title")),
-                                    )
-                                    .child(
-                                        div()
-                                            .body()
-                                            .text_color(palette.text_muted)
-                                            .child(tr(cx, "month_completed_celebration_subtitle")),
-                                    ),
-                            ),
-                    )
-                    .into_any_element(),
-            );
+        if let Some((celebration, _)) = &self.celebration {
+            overlays.push(celebration.render(palette, window, cx));
         }
         overlays
     }
@@ -2612,7 +2854,7 @@ impl Render for MainView {
                 .focus_trap("dialog", &self.dialog_focus)
                 .child(dialog)
         });
-        let overlays = self.render_overlays(&palette, cx);
+        let overlays = self.render_overlays(&palette, window, cx);
         div()
             .id("main")
             .key_context(CONTEXT)
@@ -2638,3 +2880,24 @@ impl Render for MainView {
 
 #[cfg(test)]
 mod journey_tests;
+
+fn write_all<T: Sync>(
+    items: &[T],
+    write: impl Fn(&T) -> Result<TimeEntry, ApiError> + Sync,
+) -> (Vec<TimeEntry>, Option<ApiError>) {
+    let outcomes: Vec<Result<TimeEntry, ApiError>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = items
+            .iter()
+            .map(|item| scope.spawn(|| write(item)))
+            .collect();
+        handles
+            .into_iter()
+            .map(|handle| handle.join().expect("write panicked"))
+            .collect()
+    });
+    let (written, failures): (Vec<_>, Vec<_>) = outcomes.into_iter().partition(Result::is_ok);
+    (
+        written.into_iter().flatten().collect(),
+        failures.into_iter().find_map(Result::err),
+    )
+}
