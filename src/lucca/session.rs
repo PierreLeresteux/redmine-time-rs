@@ -1,5 +1,5 @@
-//! The Lucca session in the OS keychain, stored as the Kotlin app (java-keyring 1.0.4) stores it, so that a sign-in made
-//! in either app serves both. Calls block on the native keychain; keep them off the UI thread.
+//! The Lucca session in the OS keychain, stored as java-keyring 1.0.4 stores it, so that the apps reading that entry
+//! share one sign-in. Calls block on the native keychain; keep them off the UI thread.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -142,7 +142,7 @@ pub struct SessionStore {
 }
 
 impl SessionStore {
-    /// The entry the Kotlin app reads and writes.
+    /// The system keychain entry: service `RedmineTime`, account `lucca-session`.
     pub fn keychain() -> SessionStore {
         SessionStore {
             backend: Box::new(KeyringBackend),

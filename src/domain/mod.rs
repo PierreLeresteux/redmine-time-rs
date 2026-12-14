@@ -1,4 +1,4 @@
-//! Business rules, free of any UI or I/O: what the Kotlin app computes in its models and `util` package.
+//! Business rules, free of any UI or I/O.
 
 pub mod bulk;
 pub mod calendar;

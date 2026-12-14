@@ -1,5 +1,5 @@
-//! Persists, per Lucca leave type name, the Redmine target its absences are logged against, in the same preference the
-//! Kotlin app uses.
+//! Persists, per Lucca leave type name, the Redmine target its absences are logged against, in the
+//! `lucca.absenceTargets` preference.
 
 use anyhow::{Result, bail};
 

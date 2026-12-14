@@ -3,7 +3,7 @@ name = "redmine-time"
 version = "1.0.0"
 edition = "2024"
 publish = false
-description = "Redmine time-entry desktop client (Rust/GPUI port of the Kotlin app)"
+description = "Desktop client to log time in Redmine and import Lucca absences"
 
 [dependencies]
 anyhow = "1"
@@ -13,7 +13,7 @@ gpui-kit = "0.13.0"
 # runtime_shaders: compile the Metal shaders at launch, so building does not need the full Xcode.
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", features = ["font-kit", "runtime_shaders"] }
 jiff = "0.2"
-# The Kotlin app keeps the Lucca session in the keychain through java-keyring; these stores read the same entries.
+# The Lucca session is stored in the java-keyring format; these stores read and write it.
 keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 log = "0.4"
 env_logger = "0.11"

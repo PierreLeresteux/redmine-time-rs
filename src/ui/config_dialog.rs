@@ -159,7 +159,7 @@ impl ConfigDialog {
 
     fn choose_theme(&mut self, name: &SharedString, cx: &mut Context<Self>) {
         self.draft.theme = (!name.is_empty()).then(|| name.to_string());
-        // The Kotlin app, which has no theme choice, then follows the theme's mode.
+        // `dark_theme` follows the theme's mode, for the apps that only read that key.
         apply_theme_mode(&mut self.draft, cx);
         cx.notify();
     }

@@ -15,7 +15,7 @@ pub struct Hours(i32);
 impl Hours {
     pub const ZERO: Hours = Hours(0);
 
-    /// Hours from a float the way the Kotlin app read them: through the float's shortest decimal form.
+    /// Hours from a float, read through the float's shortest decimal form.
     pub fn of(hours: f64) -> Hours {
         Self::try_of(hours).unwrap_or_else(|| panic!("{hours} h is not representable"))
     }

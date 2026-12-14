@@ -1,5 +1,4 @@
-//! Reads and writes the user preferences the Kotlin app stored through `java.util.prefs`, in the same place and
-//! format, so that both apps share one configuration.
+//! Reads and writes the user preferences in the place and format of `java.util.prefs`, node `/com/ps/redmine`.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -45,7 +44,7 @@ impl PreferenceStore for MemoryStore {
     }
 }
 
-/// Java's `Preferences.MAX_VALUE_LENGTH`: longer values are refused, as the Kotlin app relied on.
+/// Java's `Preferences.MAX_VALUE_LENGTH`: longer values are refused.
 pub const MAX_VALUE_LENGTH: usize = 8 * 1024;
 
 #[cfg(target_os = "macos")]

@@ -84,7 +84,7 @@ fn build_webview(
 ) -> wry::Result<WebView> {
     let loaded = proxy.clone();
     let popup = proxy.clone();
-    // Incognito: the browser profile stays in memory, as the Kotlin window's; the session outlives it in the keychain.
+    // Incognito: the browser profile stays in memory; the session outlives it in the keychain.
     let builder = WebViewBuilder::new()
         .with_url(base_url)
         .with_incognito(true)

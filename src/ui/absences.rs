@@ -469,7 +469,7 @@ fn period_label(lang: Language, period: AbsencePeriod) -> String {
     i18n::text(lang, key)
 }
 
-/// "7,5 h", "8 h": at most two decimals, none when whole, as the Kotlin app's number format.
+/// "7,5 h", "8 h": at most two decimals, none when whole.
 fn hours_text(hours: Hours, lang: Language) -> String {
     let text = hours.format(lang);
     let whole = text

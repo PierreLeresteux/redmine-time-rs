@@ -83,7 +83,7 @@ impl ApiError {
         self.status == 422
     }
 
-    /// The Kotlin `isConnectionError`: no answer, or any HTTP error but a validation one.
+    /// No answer, or any HTTP error but a validation one.
     pub fn is_connection(&self) -> bool {
         !self.is_validation() && !self.malformed
     }

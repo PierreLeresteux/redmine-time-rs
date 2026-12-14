@@ -16,7 +16,7 @@ const KEY_DARK_THEME: &str = "redmine.darkTheme";
 const KEY_LANGUAGE: &str = "redmine.language";
 const KEY_NON_WORKING_ISO_DAYS: &str = "redmine.nonWorkingIsoDays";
 const KEY_DAILY_HOURS: &str = "redmine.dailyHours";
-/// Rust port only: the Kotlin app has no theme choice and leaves this key alone.
+/// The named theme; `dark_theme` alone gives the kit's default light or dark theme.
 const KEY_THEME: &str = "redmine.theme";
 
 const DEFAULT_REDMINE_URI: &str = "https://redmine.local/";
@@ -93,7 +93,7 @@ pub struct ConfigStore {
 }
 
 impl ConfigStore {
-    /// The configuration the Kotlin app reads, with `REDMINE_*` environment variables as defaults.
+    /// The user's configuration, with `REDMINE_*` environment variables as defaults.
     pub fn system() -> ConfigStore {
         ConfigStore::new(
             prefs::java_user_node(PREFERENCES_NODE),
@@ -177,7 +177,7 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_store_gives_the_kotlin_defaults() {
+    fn an_empty_store_gives_the_defaults() {
         let config = store(&[], &[]).load();
         assert_eq!("https://redmine.local/", config.redmine_uri);
         assert_eq!("", config.api_key);
@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn saving_writes_the_kotlin_formats() {
+    fn saving_writes_the_stored_formats() {
         let config_store = store(&[("lucca.absenceTargets", "{}")], &[]);
         let config = Config {
             redmine_uri: "https://r/".into(),

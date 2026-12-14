@@ -1,4 +1,4 @@
-//! Prints the configuration as the port reads it from the Kotlin app's preferences, API key masked.
+//! Prints the configuration as the app reads it from the preferences, API key masked.
 
 use redmine_time::config::{ConfigStore, prefs};
 

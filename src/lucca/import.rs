@@ -25,8 +25,8 @@ pub fn period_hours(period: AbsencePeriod) -> Hours {
     }
 }
 
-/// The Redmine project, issue and activity that absences of one Lucca leave type are logged against. Stored in the
-/// preferences as the Kotlin app writes it.
+/// The Redmine project, issue and activity that absences of one Lucca leave type are logged against, as stored in the
+/// preferences.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AbsenceTarget {
@@ -1043,7 +1043,7 @@ mod tests {
     }
 
     #[test]
-    fn a_target_reads_the_kotlin_preference_format() {
+    fn a_target_reads_the_preference_format() {
         let json = r#"{"CP":{"projectId":1,"projectName":"Interne","issueId":100,"issueSubject":"Congés payés","activityId":9,"activityName":"Absence"}}"#;
 
         let targets: AbsenceTargets = serde_json::from_str(json).unwrap();

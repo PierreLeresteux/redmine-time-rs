@@ -105,7 +105,7 @@ pub fn hint(text: impl Into<SharedString>, color: Hsla) -> Div {
         .child(text.into())
 }
 
-/// A modal card over a dimmed window; clicks outside the card do nothing, as with Compose dialogs.
+/// A modal card over a dimmed window; clicks outside the card do nothing.
 pub fn modal(
     id: impl Into<ElementId>,
     width: f32,

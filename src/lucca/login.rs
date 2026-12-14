@@ -1,5 +1,5 @@
 //! Lucca sign-in through a web view in a child process (see `login_window`): the child reports the Lucca cookies it
-//! holds on every page past the login pages, and the app keeps the first set Lucca accepts, as the Kotlin window did.
+//! holds on every page past the login pages, and the app keeps the first set Lucca accepts.
 
 use std::io::{self, BufRead, BufReader};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};

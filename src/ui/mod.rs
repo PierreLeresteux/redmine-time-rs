@@ -32,7 +32,7 @@ use theme::UiLanguage;
 
 actions!(app, [FocusNext, FocusPrevious, Quit]);
 
-/// Opens the main window, 1100×900 like the Kotlin app, and quits when it closes.
+/// Opens the main window, 1100×900, and quits when it closes.
 pub fn run(store: ConfigStore) {
     let application = gpui_platform::application().with_assets(assets::AppAssets);
     application.run(move |cx: &mut App| {
@@ -78,7 +78,7 @@ pub fn run(store: ConfigStore) {
 }
 
 /// `REDMINE_TIME_LUCCA_URL` points the app at another Lucca, such as `examples/fake_lucca.rs`, during development. Its
-/// session then stays in memory: the keychain entry belongs to the real Lucca, and the Kotlin app reads it too.
+/// session then stays in memory: the keychain entry belongs to the real Lucca.
 fn lucca_setup() -> (Arc<LuccaClient>, Arc<SessionStore>) {
     match std::env::var("REDMINE_TIME_LUCCA_URL") {
         Ok(url) if !url.is_empty() => (

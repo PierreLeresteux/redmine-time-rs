@@ -1664,7 +1664,7 @@ impl MainView {
         );
         let today = today();
         let lang = language(cx);
-        // The latest week on top, as in the Kotlin app.
+        // The latest week on top.
         let cells = weeks.into_iter().rev().map(|week| {
             let current = self.month.contains(today) && week.week.contains(today);
             let selected = week.week.contains(self.selected_date);

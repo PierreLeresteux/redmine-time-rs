@@ -101,7 +101,7 @@ pub trait Transport: Send + Sync {
     fn send(&self, request: Request) -> Result<Response, TransportError>;
 }
 
-/// The Kotlin clients' Ktor settings: 10 s to connect, 30 s per request, no redirect.
+/// 10 s to connect, 30 s per request, no redirect.
 pub struct UreqTransport {
     agent: ureq::Agent,
 }
@@ -232,7 +232,7 @@ pub mod fake {
 
     type Handler = Box<dyn Fn(&Request) -> Result<Response, TransportError> + Send + Sync>;
 
-    /// Answers with a handler and records every request, as Ktor's `MockEngine` did in the Kotlin tests.
+    /// Answers with a handler and records every request.
     pub struct FakeTransport {
         handler: Handler,
         pub requests: Mutex<Vec<Request>>,

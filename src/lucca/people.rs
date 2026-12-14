@@ -97,7 +97,7 @@ impl PeopleRead {
 /// ʼ, ʻ and ʽ are modifier letters to Unicode, but apostrophes in names; other modifier letters, such as 々, are letters.
 const APOSTROPHE_LETTERS: [char; 3] = ['\u{02BC}', '\u{02BB}', '\u{02BD}'];
 
-/// The name reduced to what the Kotlin app's collator compared at primary strength: its letters and marks, without the
+/// The name reduced to what a collator compares at primary strength: its letters and marks, without the
 /// generic diacritics, in lower case, with ligatures and letters Unicode does not decompose (ø, ł, đ…) spelled out.
 fn base_letters(name: &str) -> String {
     let letters = name
@@ -122,7 +122,7 @@ fn is_generic_diacritic(c: char) -> bool {
     matches!(c, '\u{0300}'..='\u{036F}' | '\u{1AB0}'..='\u{1AFF}' | '\u{1DC0}'..='\u{1DFF}' | '\u{20D0}'..='\u{20FF}' | '\u{FE20}'..='\u{FE2F}')
 }
 
-/// Ligatures, and the letters the Kotlin app added to the collator rules since Unicode does not decompose them.
+/// Ligatures, and the letters Unicode does not decompose.
 fn spelled_out(c: char) -> Option<&'static str> {
     Some(match c {
         'œ' => "oe",

@@ -179,7 +179,7 @@ impl SearchableListItem for Activity {
 /// A [`Choice`] fed from its view's state at render, where the window its setters need is at hand. It remembers what
 /// it shows, so an unchanged list keeps its open menu and search, and hands the confirmed item back.
 ///
-/// It also behaves like the Kotlin dropdowns: the keyboard bringing the focus in opens the list, and typing on the
+/// The keyboard bringing the focus in opens the list, and typing on the
 /// closed list opens it and searches what was typed.
 pub struct ChoiceField<T: SearchableListItem<Value = i32> + 'static> {
     pub state: Entity<Choice<T>>,
@@ -307,7 +307,7 @@ impl<T: SearchableListItem<Value = i32> + 'static> ChoiceField<T> {
 }
 
 /// Replays what was typed into the list's search; with nothing typed nor chosen, highlights the first item so that
-/// Enter takes it, as in the Kotlin app. A chosen item is already highlighted.
+/// Enter takes it. A chosen item is already highlighted.
 fn hand_to_list(
     typed: Vec<Keystroke>,
     chosen: bool,

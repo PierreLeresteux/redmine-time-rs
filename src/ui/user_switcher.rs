@@ -1,4 +1,4 @@
-//! The admin's menu to log time as a colleague: a search over the users, driven by the keyboard as in the Kotlin app.
+//! The admin's menu to log time as a colleague: a search over the users, driven by the keyboard.
 
 use std::ops::Range;
 

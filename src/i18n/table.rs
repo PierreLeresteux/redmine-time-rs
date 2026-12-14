@@ -1,4 +1,4 @@
-// Generated from src/main/kotlin/com/ps/redmine/resources/Strings.kt; keep keys in sync.
+// Every key must exist in both tables.
 
 pub(super) const FR: &[(&str, &str)] = &[
     ("configuration_title", "Configuration"),
@@ -654,7 +654,7 @@ pub(super) const FR: &[(&str, &str)] = &[
         "lucca_browser_unavailable",
         "Le navigateur intégré n'est pas disponible.",
     ),
-    // Rust port only: the redesigned window.
+    // The main window.
     ("hours_short", "%s h"),
     ("hours_of_expected", "sur %s h"),
     ("working_days_count", "%d jours ouvrés"),
@@ -1272,7 +1272,7 @@ pub(super) const EN: &[(&str, &str)] = &[
         "lucca_browser_unavailable",
         "The embedded browser is not available.",
     ),
-    // Rust port only: the redesigned window.
+    // The main window.
     ("hours_short", "%s h"),
     ("hours_of_expected", "of %s h"),
     ("working_days_count", "%d working days"),

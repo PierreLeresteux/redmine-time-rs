@@ -1,4 +1,4 @@
-//! Looks for a newer release of the app on GitHub, as the Kotlin app did for its own releases.
+//! Looks for a newer release of the app on GitHub.
 
 use serde::Deserialize;
 

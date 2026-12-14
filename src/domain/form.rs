@@ -239,7 +239,7 @@ pub fn accepts_hours_input(text: &str) -> bool {
     text.is_empty() || Hours::is_valid_input(text)
 }
 
-/// Counted in UTF-16 units, as the Kotlin field's `String.length` was.
+/// Counted in UTF-16 units, as Java's `String.length`.
 pub fn comment_length(text: &str) -> usize {
     text.encode_utf16().count()
 }
@@ -348,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn hours_errors_follow_the_kotlin_order() {
+    fn hours_errors_come_in_a_fixed_order() {
         let mut draft = Draft::new(DAY);
         assert_eq!(None, draft.hours_error(daily()));
         draft.hours = "abc".into();
@@ -474,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn typed_input_is_filtered_like_the_kotlin_fields() {
+    fn typed_input_is_filtered() {
         assert!(accepts_hours_input(""));
         assert!(accepts_hours_input("7,"));
         assert!(!accepts_hours_input("7.555"));

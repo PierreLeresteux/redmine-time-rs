@@ -155,7 +155,7 @@ impl EntryForm {
                         return;
                     }
                     let typed = input.read(cx).text().to_string();
-                    // As in the Kotlin app, a change past the limit is refused; a longer comment read from Redmine
+                    // A change past the limit is refused; a longer comment read from Redmine
                     // may still be shortened. The next render puts the draft back in the input.
                     if !accepts_comment_input(&typed)
                         && comment_length(&typed) > comment_length(&this.draft.comments)

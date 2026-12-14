@@ -1,4 +1,4 @@
-//! Redmine REST payloads, lenient like the Kotlin `Json { ignoreUnknownKeys = true }` decoding.
+//! Redmine REST payloads, decoded leniently: unknown keys are ignored and missing ones take defaults.
 
 use std::collections::HashMap;
 
@@ -29,7 +29,7 @@ pub struct RedmineTimeEntry {
     pub id: Option<i32>,
     #[serde(default)]
     pub spent_on: String,
-    /// Read as a float, as Redmine stores it and the Kotlin app decoded it.
+    /// Read as a float, as Redmine stores it.
     #[serde(default)]
     pub hours: f32,
     #[serde(default)]
@@ -167,7 +167,7 @@ impl CustomField {
     }
 }
 
-/// The body of a time-entry create or update, with Kotlin's explicit nulls.
+/// The body of a time-entry create or update, with explicit nulls.
 #[derive(Debug, Serialize)]
 pub struct TimeEntryRequestEnvelope {
     pub time_entry: TimeEntryRequest,
@@ -228,7 +228,7 @@ impl RedmineTimeEntry {
     }
 }
 
-/// "YYYY-MM-DD"; any other shape falls back to 1970-01-01 as in Kotlin, and non-numbers are malformed.
+/// "YYYY-MM-DD"; any other shape falls back to 1970-01-01, and non-numbers are malformed.
 fn parse_spent_on(text: &str) -> Option<Date> {
     let parts: Vec<&str> = text.split('-').collect();
     let numbers: Vec<i32> = parts
@@ -305,11 +305,11 @@ mod tests {
     }
 
     #[test]
-    fn missing_fields_take_the_kotlin_defaults() {
+    fn missing_fields_take_their_defaults() {
         let parsed: RedmineTimeEntry =
             serde_json::from_str(r#"{"id": 3, "hours": 1.5, "extra": true}"#).unwrap();
         assert_eq!(-1, parsed.issue.id);
-        // Kotlin parses every part as a number first: an empty date makes the entry malformed.
+        // Every part is parsed as a number first: an empty date makes the entry malformed.
         assert_eq!(None, parse_spent_on(&parsed.spent_on));
         assert_eq!(
             Some(jiff::civil::date(1970, 1, 1)),
@@ -332,7 +332,7 @@ mod tests {
     }
 
     #[test]
-    fn requests_carry_explicit_nulls_like_kotlin() {
+    fn requests_carry_explicit_nulls() {
         let entry = entry(100, "x").to_domain(&HashMap::new()).unwrap();
         let body = serde_json::to_string(&TimeEntryRequestEnvelope::of(&TimeEntry {
             id: None,

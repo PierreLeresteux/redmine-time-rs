@@ -9,7 +9,7 @@ pub struct LuccaCookie {
     pub value: String,
 }
 
-/// Stored in the keychain as the Kotlin app writes it: `{"userId":1,"cookies":[{"name":..,"value":..}]}`.
+/// Stored in the keychain as `{"userId":1,"cookies":[{"name":..,"value":..}]}`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LuccaSession {
@@ -185,7 +185,7 @@ mod tests {
     }
 
     #[test]
-    fn a_session_reads_the_kotlin_keychain_format() {
+    fn a_session_reads_the_keychain_format() {
         let json = r#"{"userId":42,"cookies":[{"name":"authToken","value":"abc"}]}"#;
 
         let session: LuccaSession = serde_json::from_str(json).unwrap();

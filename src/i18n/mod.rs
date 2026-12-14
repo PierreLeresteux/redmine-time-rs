@@ -1,4 +1,4 @@
-//! The FR/EN string table of the Kotlin app, its `String.format` placeholders and its date wording.
+//! The FR/EN string table, its `String.format`-style placeholders and the date wording.
 
 mod table;
 
@@ -184,7 +184,7 @@ pub fn month_name(language: Language, month: i8, full: bool) -> String {
     }
 }
 
-/// The weekday's name (ISO 1..=7); French full names are lowercase, as in the Kotlin table.
+/// The weekday's name (ISO 1..=7); French full names are lowercase.
 pub fn weekday_name(language: Language, iso_day: i8, full: bool) -> &'static str {
     let index = iso_day as usize - 1;
     match (language, full) {
