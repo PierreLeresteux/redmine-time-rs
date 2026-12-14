@@ -134,6 +134,11 @@ pub(super) const FR: &[(&str, &str)] = &[
         "Aucun jour ouvré dans la plage sélectionnée",
     ),
     ("duplicate_entries_created", "%d saisies créées"),
+    ("duplicate_range_summary_one", "Crée 1 saisie."),
+    (
+        "duplicate_range_summary",
+        "Crée %d saisies, une par jour ouvré.",
+    ),
     ("full_day", "Journée complète"),
     ("rest_of_day", "Reste du jour (%s)"),
     (
@@ -332,7 +337,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     (
         "help_progress_weeks",
-        "Chaque semaine montre une barre et son pourcentage, en vert une fois complète. La semaine en cours est encadrée, la semaine choisie est teintée, et un palmier remplace le pourcentage d'une semaine sans jour ouvré.",
+        "Chaque semaine montre une barre et son pourcentage, en vert une fois complète. Un point marque la semaine en cours, la semaine choisie est teintée, et un palmier remplace le pourcentage d'une semaine sans jour ouvré.",
     ),
     (
         "help_progress_day_complete",
@@ -399,7 +404,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     (
         "help_form_save",
-        "« Ajouter » ou « Mettre à jour » enregistre la saisie, « Annuler » abandonne les changements. Une saisie créée s'ouvre ensuite dans le formulaire pour la vérifier ; après une modification, le formulaire passe au premier jour incomplet du mois.",
+        "« Ajouter » ou « Mettre à jour » enregistre la saisie, ou signale en rouge les champs manquants. « Annuler » abandonne les changements, « Effacer » vide une nouvelle saisie. Une saisie créée s'ouvre ensuite dans le formulaire pour la vérifier ; après une modification, le formulaire passe au premier jour incomplet du mois.",
     ),
     ("help_bulk_title", "Sélection multiple"),
     (
@@ -789,6 +794,11 @@ pub(super) const EN: &[(&str, &str)] = &[
         "No working days in the selected range",
     ),
     ("duplicate_entries_created", "%d entries created"),
+    ("duplicate_range_summary_one", "Creates 1 entry."),
+    (
+        "duplicate_range_summary",
+        "Creates %d entries, one per working day.",
+    ),
     ("full_day", "Full Day"),
     ("rest_of_day", "Rest of Day (%s)"),
     (
@@ -960,7 +970,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     (
         "help_progress_weeks",
-        "Each week shows a bar and its percentage, green once complete. The current week is outlined, the chosen week is tinted, and a palm tree replaces the percentage of a week without working days.",
+        "Each week shows a bar and its percentage, green once complete. A dot marks the current week, the chosen week is tinted, and a palm tree replaces the percentage of a week without working days.",
     ),
     (
         "help_progress_day_complete",
@@ -1027,7 +1037,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     (
         "help_form_save",
-        "“Add” or “Update” saves the entry, “Cancel” drops the changes. A new entry then opens in the form so you can check it; after an edit, the form moves to the first incomplete day of the month.",
+        "“Add” or “Update” saves the entry, or flags the missing fields in red. “Cancel” drops the changes, “Clear” empties a new entry. A new entry then opens in the form so you can check it; after an edit, the form moves to the first incomplete day of the month.",
     ),
     ("help_bulk_title", "Multiple selection"),
     (

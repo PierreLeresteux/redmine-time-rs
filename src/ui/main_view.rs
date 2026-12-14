@@ -1349,6 +1349,9 @@ impl MainView {
                     Some(CONTEXT),
                 ),
             )
+            .when(layout == Layout::Wide, |row| {
+                row.child(self.render_today(palette, cx).ml_3())
+            })
             .when(self.loading && !self.global_loading, |row| {
                 row.child(
                     div()
@@ -1396,9 +1399,6 @@ impl MainView {
                     .flex_none()
                     .items_center()
                     .gap_1()
-                    .when(layout == Layout::Wide, |row| {
-                        row.child(self.render_today(palette, cx).mr_3())
-                    })
                     .children(self.render_update_button(palette, cx))
                     .child(absences)
                     .child(help)
@@ -1451,12 +1451,9 @@ impl MainView {
         let clock = format!("{:02}:{:02}", self.now.hour(), self.now.minute());
         let week = trf(cx, "week_label", &[iso_week_number(today).into()]);
         div()
-            .flex()
-            .items_center()
-            .gap_2()
+            .flex_none()
             .caption()
             .text_color(palette.text_muted)
-            .child(icon(IconName::Clock).small())
             .child(format!("{date} · {clock} · {week}"))
     }
 
@@ -1709,12 +1706,6 @@ impl MainView {
                 .gap_1()
                 .py_1p5()
                 .rounded(RADIUS_MD)
-                .border_1()
-                .border_color(if current {
-                    palette.accent
-                } else {
-                    gpui::transparent_black()
-                })
                 .when(selected, |cell| cell.bg(palette.accent_soft))
                 .cursor_pointer()
                 .when(!selected, |cell| cell.hover(|cell| cell.bg(palette.muted)))
@@ -1726,12 +1717,16 @@ impl MainView {
                 .caption()
                 .child(
                     div()
+                        .relative()
                         .font_weight(FontWeight::MEDIUM)
-                        .text_color(if selected {
+                        .text_color(if current {
+                            palette.accent
+                        } else if selected {
                             palette.on_accent_soft
                         } else {
                             palette.text
                         })
+                        .when(current, |label| label.child(current_week_dot(palette)))
                         .child(trf(cx, "week_short", &[iso_week_number(start).into()])),
                 )
                 .child(bar)
@@ -1954,7 +1949,7 @@ impl MainView {
                 div()
                     .heading()
                     .truncate()
-                    .child(i18n::format_short_with_weekday(lang, group.date)),
+                    .child(i18n::format_day(lang, group.date)),
             )
             .child(
                 div()
@@ -2182,6 +2177,7 @@ impl MainView {
                 picker,
                 |_: &mut Self, picker, DatePicked(date), cx| {
                     picker.update(cx, |picker, cx| picker.set_date(*date, cx));
+                    cx.notify();
                 },
             ));
         }
@@ -2357,7 +2353,15 @@ impl MainView {
                 |this, cx| this.bulk_delete(cx),
             ),
             Dialog::DuplicateRange { entry, from, to } => {
-                let (entry, from_picker, to_picker) = (entry.clone(), from.clone(), to.clone());
+                let target = DuplicateTarget::Range {
+                    from: from.read(cx).date(),
+                    to: to.read(cx).date(),
+                };
+                let count =
+                    duplicate_dates(entry, &target, &self.config.non_working_iso_days).len();
+                let summary = self.render_duplicate_summary(count, palette, cx);
+                let duplicated = self.render_duplicated_entry(entry, palette, cx);
+                let entry = entry.clone();
                 modal(
                     "duplicate-range",
                     480.,
@@ -2367,7 +2371,9 @@ impl MainView {
                         .flex_col()
                         .gap_3()
                         .child(dialog_title(tr(cx, "duplicate_range_title")))
+                        .child(duplicated)
                         .child(div().flex().gap_4().child(from.clone()).child(to.clone()))
+                        .child(summary)
                         .child(dialog_actions([
                             button(
                                 "range-cancel",
@@ -2384,14 +2390,10 @@ impl MainView {
                                 "range-confirm",
                                 tr(cx, "duplicate_range_confirm"),
                                 ButtonKind::Filled,
-                                true,
+                                count > 0,
                                 cx.listener(move |this, _, _, cx| {
-                                    let target = DuplicateTarget::Range {
-                                        from: from_picker.read(cx).date(),
-                                        to: to_picker.read(cx).date(),
-                                    };
                                     this.dialog = None;
-                                    this.duplicate_entry(entry.clone(), target, cx);
+                                    this.duplicate_entry(entry.clone(), target.clone(), cx);
                                 }),
                             )
                             .into_any_element(),
@@ -2403,6 +2405,44 @@ impl MainView {
             Dialog::Config(dialog) => modal("config-dialog", 560., palette, dialog.clone()),
             Dialog::Absences(dialog) => modal("absences-dialog", 960., palette, dialog.clone()),
         })
+    }
+
+    fn render_duplicated_entry(&self, entry: &TimeEntry, palette: &Theme, cx: &App) -> Div {
+        let lang = language(cx);
+        let issue = trf(
+            cx,
+            "issue_item_format",
+            &[entry.issue.id.into(), entry.issue.subject.clone().into()],
+        );
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .min_w_0()
+            .child(hours_tag(palette, false).child(trf(
+                cx,
+                "hours_short",
+                &[entry.hours.format(lang).into()],
+            )))
+            .child(
+                div()
+                    .body()
+                    .font_weight(FontWeight::MEDIUM)
+                    .truncate()
+                    .child(issue),
+            )
+    }
+
+    fn render_duplicate_summary(&self, count: usize, palette: &Theme, cx: &App) -> Div {
+        let (text, color) = match count {
+            0 => (tr(cx, "duplicate_range_no_working_days"), palette.danger),
+            1 => (tr(cx, "duplicate_range_summary_one"), palette.text_muted),
+            _ => (
+                trf(cx, "duplicate_range_summary", &[count.into()]),
+                palette.text_muted,
+            ),
+        };
+        div().body().text_color(color).child(text)
     }
 
     fn render_help(
@@ -2789,6 +2829,19 @@ impl MainView {
             )
             .child(self.render_form_panel(layout, palette))
     }
+}
+
+// Out of the label's flow, so the current week's label stays centred like the others.
+fn current_week_dot(palette: &Theme) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .right_full()
+        .mr_1()
+        .flex()
+        .items_center()
+        .child(div().size(px(5.)).rounded_full().bg(palette.accent))
 }
 
 fn week_tooltip(

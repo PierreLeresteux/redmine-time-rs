@@ -208,21 +208,21 @@ pub fn format_short(language: Language, date: Date) -> String {
     }
 }
 
-pub fn format_short_with_weekday(language: Language, date: Date) -> String {
-    format!(
-        "{} {}",
-        weekday_label(language, date),
-        format_short(language, date)
-    )
+/// "Lundi 25 décembre" in French, "Monday, December 25" in English.
+pub fn format_day(language: Language, date: Date) -> String {
+    let weekday = weekday_label(language, date);
+    let month = month_name(language, date.month(), true);
+    match language {
+        Language::English => format!("{weekday}, {month} {}", date.day()),
+        Language::French => format!("{weekday} {} {month}", date.day()),
+    }
 }
 
 /// "Lundi 25 décembre 2023" in French, "Monday, December 25, 2023" in English.
 pub fn format_full(language: Language, date: Date) -> String {
-    let weekday = weekday_label(language, date);
-    let month = month_name(language, date.month(), true);
     match language {
-        Language::English => format!("{weekday}, {month} {}, {}", date.day(), date.year()),
-        Language::French => format!("{weekday} {} {month} {}", date.day(), date.year()),
+        Language::English => format!("{}, {}", format_day(language, date), date.year()),
+        Language::French => format!("{} {}", format_day(language, date), date.year()),
     }
 }
 
@@ -249,10 +249,7 @@ mod tests {
             "Lundi 25 décembre 2023",
             format_full(Language::French, CHRISTMAS)
         );
-        assert_eq!(
-            "Lundi 25/12/2023",
-            format_short_with_weekday(Language::French, CHRISTMAS)
-        );
+        assert_eq!("Lundi 25 décembre", format_day(Language::French, CHRISTMAS));
     }
 
     #[test]
@@ -263,8 +260,8 @@ mod tests {
             format_full(Language::English, CHRISTMAS)
         );
         assert_eq!(
-            "Monday 12/25/23",
-            format_short_with_weekday(Language::English, CHRISTMAS)
+            "Monday, December 25",
+            format_day(Language::English, CHRISTMAS)
         );
     }
 

@@ -84,6 +84,7 @@ pub struct EntryForm {
     absence_issue_ids: Vec<i32>,
     global_loading: bool,
     copying_day: bool,
+    reveal_missing: bool,
     focus_date: bool,
     date_picker: Entity<DatePicker>,
     project_choice: ChoiceField<Project>,
@@ -193,6 +194,7 @@ impl EntryForm {
             absence_issue_ids: Vec::new(),
             global_loading: false,
             copying_day: false,
+            reveal_missing: false,
             focus_date: true,
             date_picker,
             project_choice,
@@ -310,6 +312,7 @@ impl EntryForm {
         };
         self.date_touched = entry.is_none() && carried.is_some();
         self.pending_copy = None;
+        self.reveal_missing = false;
         self.date_picker
             .update(cx, |picker, cx| picker.set_date(self.draft.date, cx));
         match entry {
@@ -537,15 +540,28 @@ impl EntryForm {
         !self.loading && !self.saving && !self.global_loading
     }
 
-    fn can_save(&self) -> bool {
-        self.draft.is_complete(&self.day_view(), self.daily)
-            && self.controls_enabled()
+    fn can_submit(&self) -> bool {
+        self.controls_enabled()
             && !self.copying_day
             && !self.loading_issues
+            && (self.is_editing() || !self.day_view().is_full)
+    }
+
+    fn can_save(&self) -> bool {
+        self.draft.is_complete(&self.day_view(), self.daily) && self.can_submit()
+    }
+
+    fn flags_missing(&self) -> bool {
+        (self.reveal_missing || self.draft.shows_missing_fields()) && !self.loading
     }
 
     fn save(&mut self, _: &Save, _: &mut Window, cx: &mut Context<Self>) {
+        if !self.can_submit() {
+            return;
+        }
         if !self.can_save() {
+            self.reveal_missing = true;
+            cx.notify();
             return;
         }
         let Some(entry) = self.draft.to_entry() else {
@@ -601,7 +617,7 @@ impl EntryForm {
     }
 
     fn render_choices(&self, palette: &Theme, window: &Window, cx: &App) -> [Div; 3] {
-        let missing = self.draft.shows_missing_fields() && !self.loading;
+        let missing = self.flags_missing();
         let disabled = self.loading || self.global_loading;
         let project = ChoiceLook {
             label: tr(cx, "project_label"),
@@ -886,7 +902,8 @@ impl EntryForm {
                     palette.text_muted,
                 ),
             });
-        let has_error = self.draft.hours_error(self.daily).is_some();
+        let has_error = self.draft.hours_error(self.daily).is_some()
+            || (self.flags_missing() && self.draft.hours.is_empty());
         let focused = self.hours_input.focus_handle(cx).is_focused(window);
         let editable = !self.loading && !self.global_loading;
         let remaining_text = remaining.format(lang);
@@ -930,8 +947,7 @@ impl EntryForm {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let missing =
-            self.draft.shows_missing_fields() && !self.loading && self.draft.comments.is_empty();
+        let missing = self.flags_missing() && self.draft.comments.is_empty();
         let focused = self.comments_input.focus_handle(cx).is_focused(window);
         let editable = !self.loading && !self.global_loading;
         let length = comment_length(&self.draft.comments);
@@ -1080,7 +1096,7 @@ impl Render for EntryForm {
                     "save",
                     save_label,
                     ButtonKind::Filled,
-                    self.can_save(),
+                    self.can_submit(),
                     cx.listener(|this, _, window, cx| this.save(&Save, window, cx)),
                 )
                 .loading(self.saving)
@@ -1323,5 +1339,21 @@ mod tests {
 
         let shown = form.read_with(cx, |form, _| form.draft.date);
         assert_eq!(jiff::civil::date(2026, 12, 10), shown);
+    }
+
+    #[gpui::test]
+    fn adding_an_incomplete_entry_flags_its_missing_fields_and_saves_nothing(
+        cx: &mut TestAppContext,
+    ) {
+        let (form, cx) = open_form(cx);
+        cx.run_until_parked();
+        assert!(!form.read_with(cx, |form, _| form.flags_missing()));
+
+        form.update_in(cx, |form, window, cx| form.save(&Save, window, cx));
+
+        form.read_with(cx, |form, _| {
+            assert!(form.flags_missing());
+            assert!(!form.saving);
+        });
     }
 }
