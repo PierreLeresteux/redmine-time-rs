@@ -76,7 +76,7 @@ Windows and Linux builds are not produced yet.
 Open **Settings** (the gear in the top bar):
 
 - **Redmine address** and **API key**. The key is on your Redmine page **My account › API access key**.
-- **Language**, **theme** and **dark mode**.
+- **Language** and **theme**; Pack Solutions comes in light and dark, the other themes set their own mode.
 - **Daily hours** (6 to 7.5) and **non-working days**, which every total, percentage and date arrow takes into account.
 
 Settings are stored in `~/Library/Preferences/com.ps.redmine.plist`. The Lucca session is kept in the macOS keychain

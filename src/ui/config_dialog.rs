@@ -64,35 +64,54 @@ pub struct ConfigDialog {
     _theme_chosen: Subscription,
 }
 
-// The default theme has an empty name.
+#[derive(Clone, Debug, PartialEq)]
+enum ThemePick {
+    Default { dark: bool },
+    Bundled(SharedString),
+}
+
+impl ThemePick {
+    fn of(config: &Config) -> ThemePick {
+        match &config.theme {
+            Some(name) => ThemePick::Bundled(name.clone().into()),
+            None => ThemePick::Default {
+                dark: config.dark_theme,
+            },
+        }
+    }
+}
+
 #[derive(Clone)]
 struct ThemeItem {
-    name: SharedString,
+    pick: ThemePick,
     title: SharedString,
 }
 
 impl SearchableListItem for ThemeItem {
-    type Value = SharedString;
+    type Value = ThemePick;
 
     fn title(&self) -> SharedString {
         self.title.clone()
     }
 
-    fn value(&self) -> &SharedString {
-        &self.name
+    fn value(&self) -> &ThemePick {
+        &self.pick
     }
 }
 
 fn theme_items(cx: &App) -> Vec<ThemeItem> {
-    let default = ThemeItem {
-        name: SharedString::default(),
-        title: tr(cx, "theme_default"),
-    };
+    let defaults =
+        [(false, "theme_default_light"), (true, "theme_default_dark")].map(|(dark, key)| {
+            ThemeItem {
+                pick: ThemePick::Default { dark },
+                title: tr(cx, key),
+            }
+        });
     let bundled = bundled_themes(cx).into_iter().map(|name| ThemeItem {
         title: name.clone(),
-        name,
+        pick: ThemePick::Bundled(name),
     });
-    std::iter::once(default).chain(bundled).collect()
+    defaults.into_iter().chain(bundled).collect()
 }
 
 impl EventEmitter<ConfigDialogEvent> for ConfigDialog {}
@@ -129,15 +148,14 @@ impl ConfigDialog {
         let theme_choice = cx.new(|cx| {
             let mut state = SelectState::new(SearchableVec::new(theme_items(cx)), None, window, cx)
                 .searchable(true);
-            let selected = SharedString::from(config.theme.clone().unwrap_or_default());
-            state.set_selected_value(&selected, window, cx);
+            state.set_selected_value(&ThemePick::of(&config), window, cx);
             state
         });
         let theme_chosen = cx.subscribe(
             &theme_choice,
             |this, _, event: &SelectEvent<SearchableVec<ThemeItem>>, cx| {
-                if let SelectEvent::Confirm(Some(name)) = event {
-                    this.choose_theme(name, cx);
+                if let SelectEvent::Confirm(Some(pick)) = event {
+                    this.choose_theme(pick, cx);
                 }
             },
         );
@@ -156,10 +174,18 @@ impl ConfigDialog {
         }
     }
 
-    fn choose_theme(&mut self, name: &SharedString, cx: &mut Context<Self>) {
-        self.draft.theme = (!name.is_empty()).then(|| name.to_string());
-        // `dark_theme` follows the theme's mode, for the apps that only read that key.
-        apply_theme_mode(&mut self.draft, cx);
+    fn choose_theme(&mut self, pick: &ThemePick, cx: &mut Context<Self>) {
+        match pick {
+            ThemePick::Default { dark } => {
+                self.draft.theme = None;
+                self.draft.dark_theme = *dark;
+            }
+            ThemePick::Bundled(name) => {
+                self.draft.theme = Some(name.to_string());
+                // `dark_theme` follows the theme's mode, for the apps that only read that key.
+                apply_theme_mode(&mut self.draft, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -205,28 +231,6 @@ impl ConfigDialog {
             .gap_3()
             .child(div().body().child(label))
             .child(control)
-    }
-
-    // A named theme is light or dark by itself.
-    fn render_modes(&self, cx: &mut Context<Self>) -> [Button; 2] {
-        let (dark, themed) = (self.draft.dark_theme, self.draft.theme.is_some());
-        [
-            ("theme-light", "theme_light", false),
-            ("theme-dark", "theme_dark", true),
-        ]
-        .map(|(id, key, mode)| {
-            Self::render_choice(
-                id,
-                tr(cx, key),
-                dark == mode,
-                !themed,
-                cx,
-                move |this, cx| {
-                    this.draft.dark_theme = mode;
-                    cx.notify();
-                },
-            )
-        })
     }
 
     fn render_choice(
@@ -384,20 +388,11 @@ impl Render for ConfigDialog {
                     .gap_2()
                     .child(field_label(tr(cx, "theme_label"), false, false, &palette))
                     .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div().flex_1().min_w_0().child(
-                                    Select::new(&self.theme_choice)
-                                        .id("theme")
-                                        .accessibility_label(tr(cx, "theme_label"))
-                                        .search_placeholder(tr(cx, "search"))
-                                        .menu_max_h(px(320.)),
-                                ),
-                            )
-                            .children(self.render_modes(cx)),
+                        Select::new(&self.theme_choice)
+                            .id("theme")
+                            .accessibility_label(tr(cx, "theme_label"))
+                            .search_placeholder(tr(cx, "search"))
+                            .menu_max_h(px(320.)),
                     ),
             )
             .child(Self::render_row(
@@ -551,10 +546,13 @@ mod tests {
                 dialog.theme_choice.read(cx).selected_value().cloned()
             })
         };
-        assert_eq!(Some("Gruvbox Light".into()), selected(cx));
+        assert_eq!(
+            Some(ThemePick::Bundled("Gruvbox Light".into())),
+            selected(cx)
+        );
 
         dialog.update(cx, |dialog, cx| {
-            dialog.choose_theme(&"Tokyo Night".into(), cx)
+            dialog.choose_theme(&ThemePick::Bundled("Tokyo Night".into()), cx)
         });
         let draft = dialog.read_with(cx, |dialog, _| dialog.draft.clone());
         assert_eq!(
@@ -563,9 +561,23 @@ mod tests {
         );
 
         dialog.update(cx, |dialog, cx| {
-            dialog.choose_theme(&SharedString::default(), cx)
+            dialog.choose_theme(&ThemePick::Default { dark: false }, cx)
         });
         let draft = dialog.read_with(cx, |dialog, _| dialog.draft.clone());
-        assert_eq!((None, true), (draft.theme, draft.dark_theme));
+        assert_eq!((None, false), (draft.theme, draft.dark_theme));
+    }
+
+    #[gpui::test]
+    fn the_theme_list_starts_on_the_default_theme_in_its_saved_mode(cx: &mut TestAppContext) {
+        let preferences = MemoryStore::with(&[("redmine.darkTheme", "true")]);
+        let store = Arc::new(ConfigStore::new(Box::new(preferences), Box::new(|_| None)));
+        let (dialog, cx) =
+            crate::ui::open_in_window(cx, |window, cx| ConfigDialog::new(store, window, cx));
+
+        let selected = dialog.read_with(cx, |dialog, cx| {
+            dialog.theme_choice.read(cx).selected_value().cloned()
+        });
+
+        assert_eq!(Some(ThemePick::Default { dark: true }), selected);
     }
 }

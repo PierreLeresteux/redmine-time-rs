@@ -162,8 +162,6 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     ("excess_hours", "Vous avez %s heures de plus que %s heures"),
     ("perfect_hours", "Journée complète (%s heures) ✓"),
-    ("theme_light", "Clair"),
-    ("theme_dark", "Sombre"),
     ("previous_day", "Jour précédent"),
     ("next_day", "Jour suivant"),
     ("previous_day_entry", "Saisie précédente du jour"),
@@ -462,7 +460,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     (
         "help_settings_look",
-        "Section Préférences : la langue, et le thème, avec une recherche parmi les thèmes ; Clair ou Sombre choisit le mode du thème Pack Solutions.",
+        "Section Préférences : la langue, et le thème, avec une recherche parmi les thèmes, dont Pack Solutions en clair ou en sombre.",
     ),
     (
         "help_settings_days",
@@ -675,7 +673,8 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("settings_section_redmine", "Connexion à Redmine"),
     ("settings_section_preferences", "Préférences"),
     ("theme_label", "Thème"),
-    ("theme_default", "Pack Solutions"),
+    ("theme_default_light", "Pack Solutions clair"),
+    ("theme_default_dark", "Pack Solutions sombre"),
     ("select_project_placeholder", "Sélectionner un projet"),
     ("select_activity_placeholder", "Sélectionner une activité"),
 ];
@@ -821,8 +820,6 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("missing_hours", "Missing %s hours to reach %s hours"),
     ("excess_hours", "You have %s hours more than %s hours"),
     ("perfect_hours", "Full day (%s hours) ✓"),
-    ("theme_light", "Light"),
-    ("theme_dark", "Dark"),
     ("previous_day", "Previous Day"),
     ("next_day", "Next Day"),
     ("previous_day_entry", "Previous entry of the day"),
@@ -1097,7 +1094,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     (
         "help_settings_look",
-        "Preferences section: the language, and the theme, with a search among the themes; Light or Dark picks the mode of the Pack Solutions theme.",
+        "Preferences section: the language, and the theme, with a search among the themes, Pack Solutions Light and Dark included.",
     ),
     (
         "help_settings_days",
@@ -1301,7 +1298,8 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("settings_section_redmine", "Redmine connection"),
     ("settings_section_preferences", "Preferences"),
     ("theme_label", "Theme"),
-    ("theme_default", "Pack Solutions"),
+    ("theme_default_light", "Pack Solutions Light"),
+    ("theme_default_dark", "Pack Solutions Dark"),
     ("select_project_placeholder", "Select a project"),
     ("select_activity_placeholder", "Select an activity"),
 ];
