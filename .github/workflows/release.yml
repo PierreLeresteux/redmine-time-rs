@@ -1,0 +1,92 @@
+name: Release
+
+# A tag vX.Y.Z, as cog bump creates it, publishes RedmineTime X.Y.Z with notes computed by cocogitto from the commits
+# since the previous tag; a tag with a suffix (v1.2.0-beta) publishes a pre-release, which the in-app update check does
+# not offer. Run by hand, the workflow only builds the DMG and the notes of the unreleased commits, kept as artifacts.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: cocogitto/cocogitto-action@v4
+        with:
+          command: check
+      - name: Check the tag against Cargo.toml and CHANGELOG.md
+        if: github.ref_type == 'tag'
+        run: |
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml: tag with cog bump"
+            exit 1
+          fi
+          if ! grep -q "^## $version " CHANGELOG.md; then
+            echo "::error::CHANGELOG.md has no section for $version: tag with cog bump"
+            exit 1
+          fi
+      # The notes drop the version heading and the separators, since the release title and the app show the version.
+      - name: Compute the release notes
+        run: |
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            cog changelog --at "$GITHUB_REF_NAME" > changelog.md
+          else
+            cog changelog "$(git describe --tags --abbrev=0 2>/dev/null)..HEAD" > changelog.md
+          fi
+          sed -e '/^## /d' -e '/^- - -$/d' changelog.md | sed '/./,$!d' > notes.md
+          if ! grep -q '^- ' notes.md; then
+            echo "::error::No commit to list since the previous tag"
+            exit 1
+          fi
+          cat notes.md
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-notes
+          path: notes.md
+
+  package:
+    needs: notes
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/package-macos.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: redmine-time-macos
+          path: target/dist/*.dmg
+          if-no-files-found: error
+
+  release:
+    needs: package
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$GITHUB_REF_NAME" artifacts/redmine-time-macos/*.dmg \
+            --verify-tag \
+            --title "RedmineTime ${GITHUB_REF_NAME#v}" \
+            --notes-file artifacts/release-notes/notes.md \
+            "${flags[@]}"

@@ -1,0 +1,29 @@
+# cog bump --auto computes the next version from the commits since the last tag, sets it in Cargo.toml and Cargo.lock,
+# adds its section to CHANGELOG.md, then commits and tags. Pushing the tag publishes the release.
+tag_prefix = "v"
+branch_whitelist = ["main"]
+ignore_merge_commits = true
+pre_bump_hooks = [
+    """perl -0pi -e 's/^version = "[^"]*"/version = "{{version}}"/m' Cargo.toml""",
+    "cargo check --quiet",
+    "git add Cargo.toml Cargo.lock",
+]
+post_bump_hooks = ["echo 'To publish: git push origin main {{version_tag}}'"]
+
+[changelog]
+path = "CHANGELOG.md"
+template = "packaging/changelog.tera"
+
+[commit_types]
+build = { omit_from_changelog = true }
+chore = { omit_from_changelog = true }
+ci = { omit_from_changelog = true }
+style = { omit_from_changelog = true }
+test = { omit_from_changelog = true }
+
+# cog install-hook commit-msg: refuses a commit whose message is not conventional.
+[git_hooks.commit-msg]
+script = """#!/bin/sh
+set -e
+cog verify --file "$1"
+"""

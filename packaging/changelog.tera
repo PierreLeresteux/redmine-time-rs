@@ -1,0 +1,12 @@
+{% if version.tag -%}
+## {{ version.tag | trim_start_matches(pat="v") }} - {{ date | date(format="%Y-%m-%d") }}
+{% else -%}
+## Unreleased
+{% endif -%}
+{% for type_group in commits | group_by_type %}
+### {{ type_group.0 | upper_first }}
+
+{% for commit in type_group.1 -%}
+- {% if commit.breaking_change %}**Breaking:** {% endif %}{% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.summary | upper_first }}
+{% endfor -%}
+{% endfor -%}
