@@ -3,7 +3,7 @@ use jiff::civil::Date;
 use super::calendar::{
     IsoDay, YearMonth, add_days, days, is_business_day, next_business_day, today,
 };
-use super::work_hours::is_day_full;
+use super::work_hours::{hours_kept, is_day_full};
 use super::{Hours, TimeEntry};
 
 /// The list once `saved` is written: it replaces its old row, and only stays if it belongs to `month`.
@@ -82,6 +82,24 @@ pub fn range_entry_dates(
     days(from, to)
         .filter(|&day| is_business_day(day, non_working_iso_days))
         .filter(|&day| !is_day_full(hours_on(entries, day), daily_hours))
+        .collect()
+}
+
+/// One new copy of `entry` per date, each with only the hours its day has room for: what Redmine would keep of it.
+pub fn range_entries(
+    entry: &TimeEntry,
+    dates: &[Date],
+    entries: &[TimeEntry],
+    daily_hours: Hours,
+) -> Vec<TimeEntry> {
+    dates
+        .iter()
+        .map(|&date| TimeEntry {
+            id: None,
+            date,
+            hours: hours_kept(entry.hours, hours_on(entries, date), daily_hours),
+            ..entry.clone()
+        })
         .collect()
 }
 
@@ -222,6 +240,22 @@ mod tests {
                 Hours::of(7.5)
             )
         );
+    }
+
+    #[test]
+    fn a_range_entry_keeps_only_the_room_left_on_a_started_day() {
+        let started = entry(1, date(2026, 11, 4), 3.0);
+        let typed = entry(0, date(2026, 11, 3), 7.5);
+        let hours: Vec<Hours> = range_entries(
+            &typed,
+            &[date(2026, 11, 3), date(2026, 11, 4)],
+            &[started],
+            Hours::of(7.5),
+        )
+        .into_iter()
+        .map(|entry| entry.hours)
+        .collect();
+        assert_eq!(vec![Hours::of(7.5), Hours::of(4.5)], hours);
     }
 
     #[test]

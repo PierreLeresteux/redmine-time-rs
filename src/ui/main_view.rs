@@ -465,7 +465,7 @@ impl MainView {
     fn on_form_event(&mut self, event: &FormEvent, cx: &mut Context<Self>) {
         match event {
             FormEvent::Save(entry) => self.save_entry(entry.clone(), cx),
-            FormEvent::SaveRange(entry, dates) => self.save_range(entry.clone(), dates.clone(), cx),
+            FormEvent::SaveRange(entries) => self.save_range(entries.clone(), cx),
             FormEvent::Cancelled => self.close_days_panel(cx),
             FormEvent::MonthRequested(month) => {
                 if *month == self.month {
@@ -789,7 +789,7 @@ impl MainView {
                 ..entry.clone()
             })
         };
-        self.write_entries(dates, write, Self::entries_duplicated, cx);
+        self.write_entries(dates, write, Self::entries_duplicated, None, cx);
     }
 
     fn entries_duplicated(&mut self, created: &[TimeEntry], cx: &mut Context<Self>) {
@@ -807,6 +807,8 @@ impl MainView {
         items: Vec<T>,
         write: impl Fn(&RedmineClient, &T) -> Result<TimeEntry, ApiError> + Send + Sync + 'static,
         written: fn(&mut Self, &[TimeEntry], &mut Context<Self>),
+        // Runs once the writes end, even when none of them went through.
+        settled: Option<fn(&mut Self, &mut Context<Self>)>,
         cx: &mut Context<Self>,
     ) {
         let client = self.client.clone();
@@ -832,8 +834,9 @@ impl MainView {
             };
             let previous_total = (month == started_in).then_some(previous_total);
             let _ = this.update(cx, |this, cx| {
-                // A range typed in the form waits on these writes, even when none of them went through.
-                this.form.update(cx, |form, cx| form.save_finished(cx));
+                if let Some(settled) = settled {
+                    settled(this, cx);
+                }
                 if let Some(error) = &failure {
                     this.handle_error(error, cx);
                 }
@@ -856,15 +859,11 @@ impl MainView {
         });
     }
 
-    fn save_range(&mut self, entry: TimeEntry, dates: Vec<Date>, cx: &mut Context<Self>) {
-        let write = move |client: &RedmineClient, date: &Date| {
-            client.create_time_entry(&TimeEntry {
-                id: None,
-                date: *date,
-                ..entry.clone()
-            })
-        };
-        self.write_entries(dates, write, Self::range_saved, cx);
+    fn save_range(&mut self, entries: Vec<TimeEntry>, cx: &mut Context<Self>) {
+        let write = |client: &RedmineClient, entry: &TimeEntry| client.create_time_entry(entry);
+        let settled: fn(&mut Self, &mut Context<Self>) =
+            |this, cx| this.form.update(cx, |form, cx| form.save_finished(cx));
+        self.write_entries(entries, write, Self::range_saved, Some(settled), cx);
     }
 
     fn range_saved(&mut self, created: &[TimeEntry], cx: &mut Context<Self>) {
@@ -1084,7 +1083,7 @@ impl MainView {
         }
         self.selected_ids.clear();
         let write = |client: &RedmineClient, entry: &TimeEntry| client.update_time_entry(entry);
-        self.write_entries(changed, write, Self::entries_updated, cx);
+        self.write_entries(changed, write, Self::entries_updated, None, cx);
         cx.notify();
     }
 

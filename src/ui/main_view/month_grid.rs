@@ -9,10 +9,10 @@ use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable as _};
 use jiff::civil::Date;
 
-use super::{Dialog, Leave, MainView, entry_meta, hours_tag};
+use super::{Dialog, Leave, MainView, entry_hours_tag, entry_meta, issue_label};
 use crate::domain::TimeEntry;
 use crate::domain::calendar::{
-    IsoDay, WeekInfo, days, iso_day, iso_week_number, today, weeks_in_month,
+    IsoDay, WeekInfo, days, is_business_day, iso_day, iso_week_number, today, weeks_in_month,
 };
 use crate::domain::entries::{DayGroup, hours_on};
 use crate::i18n;
@@ -214,7 +214,7 @@ impl MainView {
     }
 
     fn is_pickable(&self, date: Date) -> bool {
-        self.month.contains(date) && self.is_working_weekday(iso_day(date))
+        self.month.contains(date) && is_business_day(date, &self.config.non_working_iso_days)
     }
 
     /// The days drawn as picked: those under the mouse while picking, else those the form is open for.
@@ -280,7 +280,6 @@ impl MainView {
         palette: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let lang = language(cx);
         let group = DayGroup {
             date,
             entries: self
@@ -296,12 +295,6 @@ impl MainView {
             .iter()
             .enumerate()
             .map(|(index, entry)| {
-                let issue = trf(
-                    cx,
-                    "issue_item_format",
-                    &[entry.issue.id.into(), entry.issue.subject.clone().into()],
-                );
-                let hours = trf(cx, "hours_short", &[entry.hours.format(lang).into()]);
                 let comments = entry.comments.clone().unwrap_or_default();
                 div()
                     .flex()
@@ -327,7 +320,7 @@ impl MainView {
                             .w(px(64.))
                             .flex_none()
                             .flex()
-                            .child(hours_tag(palette, false).child(hours)),
+                            .child(entry_hours_tag(entry, false, palette, cx)),
                     )
                     .child(
                         div()
@@ -341,7 +334,7 @@ impl MainView {
                                     .body()
                                     .font_weight(FontWeight::MEDIUM)
                                     .truncate()
-                                    .child(issue),
+                                    .child(issue_label(entry, cx)),
                             )
                             .child(
                                 div()
@@ -399,11 +392,7 @@ impl MainView {
         let color = project_color(entry.project.id, palette);
         let tint = color.opacity(chip_tint(palette));
         let hours = trf(cx, "hours_short", &[entry.hours.format(lang).into()]);
-        let issue = trf(
-            cx,
-            "issue_item_format",
-            &[entry.issue.id.into(), entry.issue.subject.clone().into()],
-        );
+        let issue = issue_label(entry, cx);
         let shown = entry.clone();
         div()
             .id(("month-entry", entry.id.unwrap_or_default() as usize))
@@ -453,14 +442,7 @@ impl MainView {
                 trf(cx, "hours_short", &[entry.hours.format(lang).into()]),
             ),
             (tr(cx, "project_label"), entry.project.name.clone().into()),
-            (
-                tr(cx, "issue_label"),
-                trf(
-                    cx,
-                    "issue_item_format",
-                    &[entry.issue.id.into(), entry.issue.subject.clone().into()],
-                ),
-            ),
+            (tr(cx, "issue_label"), issue_label(entry, cx)),
             (tr(cx, "activity_label"), entry.activity.name.clone().into()),
         ];
         if let Some(comments) = entry

@@ -24,11 +24,12 @@ use super::theme::{COLUMN_TOP, RADIUS_MD, Theme, Typography as _, language, them
 use super::widgets::{ButtonKind, button, field_label, hint, icon_button, labelled_field};
 use crate::domain::calendar::{IsoDay, YearMonth, iso_day, today};
 use crate::domain::day_copy::{DayCopy, plan_day_copy};
-use crate::domain::entries::range_entry_dates;
+use crate::domain::entries::{hours_on, range_entries, range_entry_dates};
 use crate::domain::form::{
     DayView, Draft, HoursHint, accepts_comment_input, accepts_hours_input, comment_length,
     entry_to_show,
 };
+use crate::domain::work_hours::hours_kept;
 use crate::domain::{Activity, Hours, Issue, Project, TimeEntry};
 use crate::i18n;
 use crate::redmine::RedmineClient;
@@ -48,8 +49,8 @@ pub fn bind_keys(cx: &mut App) {
 
 pub enum FormEvent {
     Save(TimeEntry),
-    /// One copy of the entry per date.
-    SaveRange(TimeEntry, Vec<Date>),
+    /// The entry typed for a range, one per day.
+    SaveRange(Vec<TimeEntry>),
     Cancelled,
     MonthRequested(YearMonth),
     CopyDay(DayCopy),
@@ -642,7 +643,12 @@ impl EntryForm {
         self.saving = true;
         self.sync_widgets(cx);
         match self.range_dates() {
-            Some(dates) => cx.emit(FormEvent::SaveRange(entry, dates)),
+            Some(dates) => cx.emit(FormEvent::SaveRange(range_entries(
+                &entry,
+                &dates,
+                &self.logged,
+                self.daily,
+            ))),
             None => cx.emit(FormEvent::Save(entry)),
         }
     }
@@ -1022,9 +1028,20 @@ impl EntryForm {
             .children(hint_line)
     }
 
+    fn started_days_in_range(&self) -> usize {
+        let (Some(dates), Some(hours)) = (self.range_dates(), self.draft.parsed_hours()) else {
+            return 0;
+        };
+        dates
+            .iter()
+            .filter(|&&day| hours_kept(hours, hours_on(&self.logged, day), self.daily) < hours)
+            .count()
+    }
+
     fn render_range(&self, to: Date, palette: &Theme, cx: &App) -> Div {
         let lang = language(cx);
         let count = self.range_dates().map_or(0, |dates| dates.len());
+        let started = self.started_days_in_range();
         let (detail, color) = if count == 0 {
             (tr(cx, "range_entry_no_days"), palette.warning)
         } else {
@@ -1063,7 +1080,14 @@ impl EntryForm {
                                 .text_color(palette.on_accent_soft)
                                 .child(label),
                         )
-                        .child(div().caption().text_color(color).child(detail)),
+                        .child(div().caption().text_color(color).child(detail))
+                        .when(count > 0 && started > 0, |column| {
+                            column.child(div().caption().text_color(palette.warning).child(trf(
+                                cx,
+                                "range_entry_started_days",
+                                &[started.into()],
+                            )))
+                        }),
                 ),
         )
     }
