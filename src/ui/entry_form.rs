@@ -20,7 +20,7 @@ use super::kit::{
     ChoiceField, ChoiceLook, choice_field, choice_placeholder, comment_counter, hours_error_text,
     text_input,
 };
-use super::theme::{Theme, Typography as _, language, theme, tr, trf};
+use super::theme::{COLUMN_TOP, Theme, Typography as _, language, theme, tr, trf};
 use super::widgets::{ButtonKind, button, field_label, hint, icon_button, labelled_field};
 use crate::domain::calendar::{IsoDay, YearMonth, iso_day, today};
 use crate::domain::day_copy::{DayCopy, plan_day_copy};
@@ -544,7 +544,7 @@ impl EntryForm {
         self.controls_enabled()
             && !self.copying_day
             && !self.loading_issues
-            && (self.is_editing() || !self.day_view().is_full)
+            && self.draft.has_room(&self.day_view())
     }
 
     fn can_save(&self) -> bool {
@@ -808,10 +808,12 @@ impl EntryForm {
 
     // A new entry with nothing typed has nothing to cancel; once typed in, the button clears the form.
     fn render_cancel(&self, enabled: bool, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let label = match (self.is_editing(), self.has_changes()) {
-            (true, _) => tr(cx, "cancel_action"),
-            (false, true) => tr(cx, "clear_form_action"),
-            (false, false) => return None,
+        let label = if self.is_editing() {
+            tr(cx, "cancel_action")
+        } else if self.draft.is_filled_new_entry() {
+            tr(cx, "clear_form_action")
+        } else {
+            return None;
         };
         Some(
             button(
@@ -1025,10 +1027,8 @@ impl Render for EntryForm {
             .flex()
             .flex_none()
             .items_center()
-            .justify_between()
-            .gap_2()
             .px_5()
-            .pt_4()
+            .pt(COLUMN_TOP)
             .pb_2()
             .child(div().title().truncate().child(title));
         let fields = div()

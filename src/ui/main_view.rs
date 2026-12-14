@@ -36,8 +36,8 @@ use super::date_picker::{DatePicked, DatePicker};
 use super::entry_form::{EntryForm, FormEvent};
 use super::help::HelpDialog;
 use super::theme::{
-    RADIUS_LG, RADIUS_MD, RADIUS_SM, Theme, Typography, UiLanguage, baseline_lift, language, theme,
-    tr, trf,
+    COLUMN_TOP, RADIUS_LG, RADIUS_MD, RADIUS_SM, Theme, Typography, UiLanguage, baseline_lift,
+    language, theme, tr, trf,
 };
 use super::user_switcher::{SwitcherEvent, UserSwitcher};
 use super::widgets::{
@@ -45,7 +45,7 @@ use super::widgets::{
 };
 use crate::config::{Config, ConfigStore};
 use crate::domain::bulk::BulkChange;
-use crate::domain::calendar::{YearMonth, iso_week_number, today, week_start};
+use crate::domain::calendar::{YearMonth, count_working_days, iso_week_number, today, week_start};
 use crate::domain::day_copy::DayCopy;
 use crate::domain::entries::{
     DayGroup, DuplicateTarget, duplicate_dates, first_incomplete_date, group_by_day_descending,
@@ -73,6 +73,8 @@ const DIALOG_CONTEXT: &str = "MainViewDialog";
 const TOAST_DURATION: Duration = Duration::from_secs(4);
 const UPDATE_CHECK_INTERVAL: Duration = Duration::from_secs(24 * 60 * 60);
 const ENTRY_ROW: &str = "entry-row";
+const WEEK_CELL_PADDING: Pixels = px(6.);
+const DAY_HEADER_TOP: Pixels = px(16.);
 
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
@@ -173,6 +175,8 @@ pub struct MainView {
     selected_date: Date,
     selected_ids: BTreeSet<i32>,
     deleting: Option<i32>,
+    // The row whose duplicate menu is open keeps its actions shown, though the pointer has left it.
+    menu_entry: Option<i32>,
     copying_day: bool,
     // Writes still running: they carry the impersonated user, which must not change under them.
     writes_in_flight: usize,
@@ -242,6 +246,7 @@ impl MainView {
             selected_date: today(),
             selected_ids: BTreeSet::new(),
             deleting: None,
+            menu_entry: None,
             copying_day: false,
             writes_in_flight: 0,
             current_user: None,
@@ -1599,7 +1604,7 @@ impl MainView {
             .flex_col()
             .gap_3()
             .px_5()
-            .pt_4()
+            .pt(COLUMN_TOP)
             .pb_2()
             .child(
                 div()
@@ -1705,7 +1710,7 @@ impl MainView {
                 .flex_col()
                 .items_center()
                 .gap_1()
-                .py_1p5()
+                .py(WEEK_CELL_PADDING)
                 .rounded(RADIUS_MD)
                 .when(selected, |cell| cell.bg(palette.accent_soft))
                 .cursor_pointer()
@@ -1740,7 +1745,7 @@ impl MainView {
             .w(px(60.))
             .gap_1()
             .px_1p5()
-            .pt_2p5()
+            .pt(COLUMN_TOP - WEEK_CELL_PADDING)
             .pb_1p5()
             .border_r_1()
             .border_color(palette.border)
@@ -1954,7 +1959,7 @@ impl MainView {
             .items_center()
             .justify_between()
             .gap_2()
-            .pt_4()
+            .pt(DAY_HEADER_TOP)
             .pb_2()
             .child(
                 div()
@@ -1989,17 +1994,13 @@ impl MainView {
         palette: &Theme,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let lang = language(cx);
         let id = entry.id.unwrap_or_default();
         let selected = self.form.read(cx).editing_id() == entry.id && entry.id.is_some();
         let checked = entry.id.is_some_and(|id| self.selected_ids.contains(&id));
         let deleting = self.deleting == entry.id && entry.id.is_some();
+        let actions_shown = selected || (self.menu_entry == entry.id && entry.id.is_some());
         let comments = entry.comments.clone().unwrap_or_default();
-        let issue = trf(
-            cx,
-            "issue_item_format",
-            &[entry.issue.id.into(), entry.issue.subject.clone().into()],
-        );
+        let issue = issue_label(entry, cx);
         let meta = entry_meta(
             entry,
             if selected {
@@ -2063,13 +2064,13 @@ impl MainView {
                         cx.notify();
                     })),
             )
-            .child(div().w(px(64.)).flex_none().flex().child(
-                hours_tag(palette, selected).child(trf(
-                    cx,
-                    "hours_short",
-                    &[entry.hours.format(lang).into()],
-                )),
-            ))
+            .child(
+                div()
+                    .w(px(64.))
+                    .flex_none()
+                    .flex()
+                    .child(entry_hours_tag(entry, selected, palette, cx)),
+            )
             .child(
                 div()
                     .flex()
@@ -2100,7 +2101,7 @@ impl MainView {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .when(!selected, |actions| {
+                    .when(!actions_shown, |actions| {
                         actions
                             .opacity(0.)
                             .group_hover(ENTRY_ROW, |actions| actions.opacity(1.))
@@ -2131,6 +2132,7 @@ impl MainView {
         let id = entry.id.unwrap_or_default();
         let label = tr(cx, "duplicate_time_entry");
         let view = cx.entity().downgrade();
+        let menu_view = view.clone();
         let entry = entry.clone();
         Button::new(("duplicate", id as usize))
             .icon(icon(IconName::CopyPlus).text_color(palette.text_muted))
@@ -2170,6 +2172,16 @@ impl MainView {
                             this.leave(Leave::CopyToForm(entry), cx)
                         })),
                 )
+            })
+            .on_open_change(move |open, _, cx| {
+                let _ = menu_view.update(cx, |this, cx| {
+                    if *open {
+                        this.menu_entry = Some(id);
+                    } else if this.menu_entry == Some(id) {
+                        this.menu_entry = None;
+                    }
+                    cx.notify();
+                });
             })
     }
 
@@ -2364,14 +2376,14 @@ impl MainView {
                 |this, cx| this.bulk_delete(cx),
             ),
             Dialog::DuplicateRange { entry, from, to } => {
+                let (start, end) = (from.read(cx).date(), to.read(cx).date());
+                let count = count_working_days(start, end, &self.config.non_working_iso_days);
                 let target = DuplicateTarget::Range {
-                    from: from.read(cx).date(),
-                    to: to.read(cx).date(),
+                    from: start,
+                    to: end,
                 };
-                let count =
-                    duplicate_dates(entry, &target, &self.config.non_working_iso_days).len();
-                let summary = self.render_duplicate_summary(count, palette, cx);
-                let duplicated = self.render_duplicated_entry(entry, palette, cx);
+                let summary = duplicate_summary(count, palette, cx);
+                let duplicated = duplicated_entry(entry, palette, cx);
                 let entry = entry.clone();
                 modal(
                     "duplicate-range",
@@ -2416,44 +2428,6 @@ impl MainView {
             Dialog::Config(dialog) => modal("config-dialog", 560., palette, dialog.clone()),
             Dialog::Absences(dialog) => modal("absences-dialog", 960., palette, dialog.clone()),
         })
-    }
-
-    fn render_duplicated_entry(&self, entry: &TimeEntry, palette: &Theme, cx: &App) -> Div {
-        let lang = language(cx);
-        let issue = trf(
-            cx,
-            "issue_item_format",
-            &[entry.issue.id.into(), entry.issue.subject.clone().into()],
-        );
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .min_w_0()
-            .child(hours_tag(palette, false).child(trf(
-                cx,
-                "hours_short",
-                &[entry.hours.format(lang).into()],
-            )))
-            .child(
-                div()
-                    .body()
-                    .font_weight(FontWeight::MEDIUM)
-                    .truncate()
-                    .child(issue),
-            )
-    }
-
-    fn render_duplicate_summary(&self, count: usize, palette: &Theme, cx: &App) -> Div {
-        let (text, color) = match count {
-            0 => (tr(cx, "duplicate_range_no_working_days"), palette.danger),
-            1 => (tr(cx, "duplicate_range_summary_one"), palette.text_muted),
-            _ => (
-                trf(cx, "duplicate_range_summary", &[count.into()]),
-                palette.text_muted,
-            ),
-        };
-        div().body().text_color(color).child(text)
     }
 
     fn render_help(
@@ -2842,14 +2816,55 @@ impl MainView {
     }
 }
 
-// At rest it covers the first day header's top padding, so it only shows once the list scrolls.
+fn issue_label(entry: &TimeEntry, cx: &App) -> SharedString {
+    trf(
+        cx,
+        "issue_item_format",
+        &[entry.issue.id.into(), entry.issue.subject.clone().into()],
+    )
+}
+
+fn entry_hours_tag(entry: &TimeEntry, selected: bool, palette: &Theme, cx: &App) -> Tag {
+    let hours = entry.hours.format(language(cx));
+    hours_tag(palette, selected).child(trf(cx, "hours_short", &[hours.into()]))
+}
+
+fn duplicated_entry(entry: &TimeEntry, palette: &Theme, cx: &App) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_2()
+        .min_w_0()
+        .child(entry_hours_tag(entry, false, palette, cx))
+        .child(
+            div()
+                .body()
+                .font_weight(FontWeight::MEDIUM)
+                .truncate()
+                .child(issue_label(entry, cx)),
+        )
+}
+
+fn duplicate_summary(count: i32, palette: &Theme, cx: &App) -> Div {
+    let (text, color) = match count {
+        0 => (tr(cx, "duplicate_range_no_working_days"), palette.danger),
+        1 => (tr(cx, "duplicate_range_summary_one"), palette.text_muted),
+        _ => (
+            trf(cx, "duplicate_range_summary", &[count.into()]),
+            palette.text_muted,
+        ),
+    };
+    div().body().text_color(color).child(text)
+}
+
+// Exactly the first day header's top padding: at rest it covers nothing, so it only shows once the list scrolls.
 fn list_top_fade(palette: &Theme) -> Div {
     div()
         .absolute()
         .top_0()
         .left_0()
         .right_0()
-        .h(px(12.))
+        .h(DAY_HEADER_TOP)
         .bg(linear_gradient(
             180.,
             linear_color_stop(palette.background, 0.),

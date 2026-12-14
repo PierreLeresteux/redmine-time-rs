@@ -198,13 +198,17 @@ impl Draft {
         let hours_ok = self
             .parsed_hours()
             .is_some_and(|hours| hours > Hours::ZERO && hours <= daily);
-        let room = self.editing.is_some() || !day.is_full;
         self.project.is_some()
             && self.activity.is_some()
             && self.issue.is_some()
             && !self.comments.is_empty()
             && hours_ok
-            && room
+            && self.has_room(day)
+    }
+
+    /// An open entry always fits its day; a new one needs a day that is not full yet.
+    pub fn has_room(&self, day: &DayView) -> bool {
+        self.editing.is_some() || !day.is_full
     }
 
     /// The entry to send to Redmine, when the fields are complete enough.

@@ -208,7 +208,8 @@ impl ConfigDialog {
     }
 
     // A named theme is light or dark by itself.
-    fn render_modes(dark: bool, themed: bool, cx: &mut Context<Self>) -> [Button; 2] {
+    fn render_modes(&self, cx: &mut Context<Self>) -> [Button; 2] {
+        let (dark, themed) = (self.draft.dark_theme, self.draft.theme.is_some());
         [
             ("theme-light", "theme_light", false),
             ("theme-dark", "theme_dark", true),
@@ -325,8 +326,6 @@ impl Render for ConfigDialog {
             .collect();
         let working_days = 5 - self.draft.non_working_iso_days.len() as i32;
         let weekly = self.draft.daily_hours * working_days;
-        let dark = self.draft.dark_theme;
-        let themed = self.draft.theme.is_some();
         let connection = div()
             .flex()
             .flex_col()
@@ -398,7 +397,7 @@ impl Render for ConfigDialog {
                                         .menu_max_h(px(320.)),
                                 ),
                             )
-                            .children(Self::render_modes(dark, themed, cx)),
+                            .children(self.render_modes(cx)),
                     ),
             )
             .child(Self::render_row(
