@@ -526,9 +526,9 @@ mod tests {
     ) -> (Entity<BulkEditDialog>, &mut VisualTestContext) {
         let transport = Arc::new(FakeTransport::new(|request| match request.path() {
             "/projects.json" => ok(PROJECTS),
-            "/issues.json" => {
-                ok(r#"{"issues":[{"id":201,"subject":"Ticket urgent"}],"total_count":1}"#)
-            }
+            "/issues.json" => ok(
+                r#"{"issues":[{"id":101,"subject":"Écran","project":{"id":1}},{"id":201,"subject":"Ticket urgent","project":{"id":2}}],"total_count":2}"#,
+            ),
             other => panic!("unexpected request {other}"),
         }));
         let client = Arc::new(RedmineClient::with_transport(

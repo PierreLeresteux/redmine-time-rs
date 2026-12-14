@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -12,7 +12,6 @@ use crate::http::{Method, Request, Transport, TransportError, UreqTransport};
 const PAGE_SIZE: usize = 100;
 const PROJECTS_TTL: Duration = Duration::from_secs(10 * 60);
 const ISSUES_TTL: Duration = Duration::from_secs(5 * 60);
-const OPEN_ISSUE_PROBES: usize = 4;
 const WEEKLY_HOURS_FIELD_ID: i32 = 27;
 const UNKNOWN_ISSUE: &str = "Unknown Issue";
 
@@ -132,7 +131,8 @@ struct Caches {
     projects: Option<Cached<Vec<Project>>>,
     activities: HashMap<i32, Vec<Activity>>,
     issues: HashMap<i32, Cached<Vec<Issue>>>,
-    has_open_issues: HashMap<i32, Cached<bool>>,
+    open_projects: Option<Cached<HashSet<i32>>>,
+    parents: HashMap<i32, i32>,
     issue_subjects: HashMap<i32, Issue>,
 }
 
@@ -620,9 +620,13 @@ impl RedmineClient {
         )?;
         let mut projects = Vec::new();
         let mut activities = HashMap::new();
+        let mut parents = HashMap::new();
         for project in pages.into_iter().flat_map(|page| page.projects) {
             if project.id <= 0 || project.name.is_empty() {
                 continue;
+            }
+            if let Some(parent) = &project.parent {
+                parents.insert(project.id, parent.id);
             }
             let project_activities: Vec<Activity> = project
                 .time_entry_activities
@@ -644,61 +648,80 @@ impl RedmineClient {
         self.fill_caches(generation, |caches| {
             caches.projects = Some(Cached::new(projects.clone()));
             caches.activities = activities;
+            caches.parents = parents;
         });
         Ok(projects)
     }
 
-    /// Projects with at least one open issue. A project whose probe failed stays listed rather than vanish.
+    /// Projects holding an open issue, themselves or through a subproject. All stay listed when the issues cannot be read.
     pub fn projects_with_open_issues(&self) -> ApiResult<Vec<Project>> {
-        let generation = self.generation();
         let projects = self.projects_with_activities()?;
-        let to_probe: Vec<i32> = {
-            let caches = self.caches.lock().unwrap();
-            projects
-                .iter()
-                .map(|project| project.id)
-                .filter(|id| {
-                    !caches
-                        .has_open_issues
-                        .get(id)
-                        .is_some_and(|cached| cached.fresh(ISSUES_TTL))
-                })
-                .collect()
+        let Some(open) = self.projects_holding_open_issues(&projects) else {
+            return Ok(projects);
         };
-        let queue = Mutex::new(to_probe.into_iter());
-        let failed = Mutex::new(Vec::new());
-        std::thread::scope(|scope| {
-            for _ in 0..OPEN_ISSUE_PROBES {
-                scope.spawn(|| {
-                    loop {
-                        let Some(id) = queue.lock().unwrap().next() else {
-                            break;
-                        };
-                        // A one-item page: only total_count matters.
-                        match self.open_issues_page(id, 1, 0) {
-                            Ok(page) => self.fill_caches(generation, |caches| {
-                                caches
-                                    .has_open_issues
-                                    .insert(id, Cached::new(page.total_count > 0));
-                            }),
-                            Err(_) => failed.lock().unwrap().push(id),
-                        }
-                    }
-                });
-            }
-        });
-        let failed = failed.into_inner().unwrap();
-        let caches = self.caches.lock().unwrap();
         Ok(projects
             .into_iter()
-            .filter(|project| {
-                failed.contains(&project.id)
-                    || caches
-                        .has_open_issues
-                        .get(&project.id)
-                        .is_some_and(|cached| cached.value)
-            })
+            .filter(|project| open.contains(&project.id))
             .collect())
+    }
+
+    /// One paginated read of every open issue, which also fills the issue lists of the projects without subprojects:
+    /// a parent's list holds its subprojects' issues too, so it is still read on its own.
+    fn projects_holding_open_issues(&self, projects: &[Project]) -> Option<HashSet<i32>> {
+        let cached = self
+            .caches
+            .lock()
+            .unwrap()
+            .open_projects
+            .as_ref()
+            .filter(|cached| cached.fresh(ISSUES_TTL))
+            .map(|cached| cached.value.clone());
+        if cached.is_some() {
+            return cached;
+        }
+        let generation = self.generation();
+        let pages = self
+            .all_pages(
+                |limit, offset| {
+                    self.get::<ProjectIssuesPage>(
+                        &format!(
+                            "/issues.json?status_id=open&limit={limit}&offset={offset}&sort=updated_on:desc"
+                        ),
+                        false,
+                    )
+                },
+                |page| page.total_count,
+            )
+            .ok()?;
+        let parents = self.caches.lock().unwrap().parents.clone();
+        let mut leaf_issues: HashMap<i32, Vec<Issue>> = projects
+            .iter()
+            .filter(|project| !parents.values().any(|parent| *parent == project.id))
+            .map(|project| (project.id, Vec::new()))
+            .collect();
+        let mut open = HashSet::new();
+        for issue in pages.into_iter().flat_map(|page| page.issues) {
+            let mut project = Some(issue.project.id);
+            while let Some(id) = project.filter(|id| open.insert(*id)) {
+                project = parents.get(&id).copied();
+            }
+            if issue.id <= 0 || issue.subject.is_empty() {
+                continue;
+            }
+            if let Some(issues) = leaf_issues.get_mut(&issue.project.id) {
+                issues.push(Issue {
+                    id: issue.id,
+                    subject: issue.subject,
+                });
+            }
+        }
+        self.fill_caches(generation, |caches| {
+            caches.open_projects = Some(Cached::new(open.clone()));
+            for (project_id, issues) in leaf_issues {
+                caches.issues.insert(project_id, Cached::new(issues));
+            }
+        });
+        Some(open)
     }
 
     /// What an entry of `project_id` can be logged on: its activities, then its open issues.
@@ -1124,24 +1147,47 @@ mod tests {
     }
 
     #[test]
-    fn projects_without_open_issues_are_left_out_unless_their_probe_failed() {
+    fn projects_without_open_issues_are_left_out_but_parents_of_open_ones_stay() {
         let transport = Arc::new(FakeTransport::new(|request| match request.path() {
-            "/projects.json" => ok(
-                r#"{"projects":[{"id":1,"name":"A"},{"id":2,"name":"B"},{"id":3,"name":"C"}],"total_count":3}"#,
-            ),
-            "/issues.json" => match request.query("project_id").as_deref() {
-                Some("1") => ok(r#"{"issues":[{"id":9,"subject":"x"}],"total_count":5}"#),
-                Some("2") => ok(r#"{"issues":[],"total_count":0}"#),
-                _ => status(500, ""),
-            },
+            "/projects.json" => ok(r#"{"projects":[
+                {"id":1,"name":"Parent"},
+                {"id":2,"name":"Child","parent":{"id":1,"name":"Parent"}},
+                {"id":3,"name":"Empty"},
+                {"id":4,"name":"Leaf"}
+            ],"total_count":4}"#),
+            "/issues.json" if request.query("project_id").is_none() => ok(r#"{"issues":[
+                {"id":9,"subject":"Child issue","project":{"id":2,"name":"Child"}},
+                {"id":10,"subject":"Leaf issue","project":{"id":4,"name":"Leaf"}}
+            ],"total_count":2}"#),
             other => panic!("unexpected {other}"),
         }));
-        let names: Vec<String> = client(transport)
+        let api = client(transport);
+
+        let names: Vec<String> = api
             .projects_with_open_issues()
             .unwrap()
             .into_iter()
             .map(|project| project.name)
             .collect();
-        assert_eq!(vec!["A", "C"], names);
+
+        assert_eq!(vec!["Parent", "Child", "Leaf"], names);
+        let leaf: Vec<i32> = api.issues(4).into_iter().map(|issue| issue.id).collect();
+        assert_eq!(vec![10], leaf);
+        assert!(api.issues(3).is_empty());
+    }
+
+    #[test]
+    fn every_project_stays_listed_when_the_open_issues_cannot_be_read() {
+        let transport = Arc::new(FakeTransport::new(|request| match request.path() {
+            "/projects.json" => {
+                ok(r#"{"projects":[{"id":1,"name":"A"},{"id":2,"name":"B"}],"total_count":2}"#)
+            }
+            "/issues.json" => status(500, ""),
+            other => panic!("unexpected {other}"),
+        }));
+
+        let projects = client(transport).projects_with_open_issues().unwrap();
+
+        assert_eq!(2, projects.len());
     }
 }

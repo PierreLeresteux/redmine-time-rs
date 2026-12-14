@@ -1165,6 +1165,11 @@ mod tests {
     ) -> (Entity<EntryForm>, &mut VisualTestContext) {
         let transport = Arc::new(FakeTransport::new(|request| match request.path() {
             "/projects.json" => ok(PROJECTS),
+            "/issues.json" if request.query("project_id").is_none() => ok(r#"{"issues":[
+                {"id":101,"subject":"Écran","project":{"id":1}},
+                {"id":201,"subject":"Ticket urgent","project":{"id":2}},
+                {"id":202,"subject":"Astreinte","project":{"id":2}}
+            ],"total_count":3}"#),
             "/issues.json" => ok(match request.query("project_id").as_deref() {
                 Some("1") => r#"{"issues":[{"id":101,"subject":"Écran"}],"total_count":1}"#,
                 _ => {

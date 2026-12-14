@@ -83,6 +83,24 @@ pub struct IssuesPage {
     pub total_count: usize,
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub struct ProjectIssuesPage {
+    #[serde(default)]
+    pub issues: Vec<ProjectIssue>,
+    #[serde(default)]
+    pub total_count: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ProjectIssue {
+    #[serde(default = "minus_one")]
+    pub id: i32,
+    #[serde(default)]
+    pub subject: String,
+    #[serde(default)]
+    pub project: NamedRef,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct IssueEnvelope {
     pub issue: IssueRef,
@@ -104,6 +122,8 @@ pub struct ProjectWithActivities {
     pub name: String,
     #[serde(default)]
     pub time_entry_activities: Vec<NamedRef>,
+    #[serde(default)]
+    pub parent: Option<NamedRef>,
 }
 
 #[derive(Debug, Deserialize)]

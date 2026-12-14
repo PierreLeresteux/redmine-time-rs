@@ -48,6 +48,11 @@ fn answer(server: &Mutex<Server>, request: &Request) -> Result<Response, Transpo
             { "id": 1, "name": "Projet Démo", "time_entry_activities": [{ "id": 8, "name": "Développement" }, { "id": 9, "name": "Réunion" }] },
             { "id": 2, "name": "Support Client", "time_entry_activities": [{ "id": 8, "name": "Développement" }, { "id": 9, "name": "Réunion" }] },
         ], "total_count": 2 }).to_string()),
+        (Method::Get, "/issues.json") if request.query("project_id").is_none() && request.query("issue_id").is_none() => ok(json!({ "issues": [
+            { "id": 101, "subject": "Écran", "project": { "id": 1 } },
+            { "id": 201, "subject": "Ticket urgent", "project": { "id": 2 } },
+            { "id": 202, "subject": "Astreinte", "project": { "id": 2 } },
+        ], "total_count": 3 }).to_string()),
         (Method::Get, "/issues.json") => {
             let issues = match request.query("project_id").as_deref() {
                 Some("1") => json!([{ "id": 101, "subject": "Écran" }]),
