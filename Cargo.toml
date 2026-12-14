@@ -1,0 +1,57 @@
+[package]
+name = "redmine-time"
+version = "1.0.0"
+edition = "2024"
+publish = false
+description = "Redmine time-entry desktop client (Rust/GPUI port of the Kotlin app)"
+
+[dependencies]
+anyhow = "1"
+gpui = { package = "gpui-pre", version = "=0.3.16" }
+# Styled components; it pins the gpui-pre release above, so both must move together.
+gpui-kit = "0.13.0"
+# runtime_shaders: compile the Metal shaders at launch, so building does not need the full Xcode.
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16", features = ["font-kit", "runtime_shaders"] }
+jiff = "0.2"
+# The Kotlin app keeps the Lucca session in the keychain through java-keyring; these stores read the same entries.
+keyring = { version = "3.6", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
+log = "0.4"
+env_logger = "0.11"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The Lucca sign-in window, run in a child process: GPUI owns the main thread and has no web view.
+tao = "0.38"
+unicode-segmentation = "1.14"
+unicode-normalization = "0.1"
+ureq = "3.6"
+wry = "0.58"
+
+[dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.16", features = ["test-support"] }
+gpui-kit = { version = "0.13.0", features = ["test-support"] }
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
+core-foundation-sys = "0.8"
+# The sign-in window needs an Edit menu for ⌘C and ⌘V to reach the web view.
+muda = "0.22"
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+# GPUI rebuilds the whole window at each scroll step: unoptimized, it takes about 27 ms a frame for a month of entries.
+[profile.dev.package."*"]
+opt-level = 3
+
+# On macOS, fat LTO, one codegen unit and stripped symbols take the binary from 38.5 MB to 23 MB.
+# A clean release build then takes about 3 minutes instead of 40 seconds.
+[profile.release]
+lto = "fat"
+codegen-units = 1
+strip = "symbols"

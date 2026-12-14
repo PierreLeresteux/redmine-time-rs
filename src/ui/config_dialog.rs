@@ -1,0 +1,557 @@
+//! The settings dialog: Redmine connection, theme, language, daily hours and non-working days.
+
+use std::sync::Arc;
+
+use gpui::{
+    App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, SharedString,
+    Subscription, Window, actions, div, prelude::*, px,
+};
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::button::Button;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
+use gpui_kit::component::select::{Select, SelectEvent, SelectState};
+use gpui_kit::component::separator::Separator;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
+
+use super::kit::{bundled_themes, text_input, theme_is_dark};
+
+use super::theme::{RADIUS_MD, Theme, Typography as _, theme, tr, trf};
+use super::widgets::{
+    ButtonKind, button, dialog_actions, dialog_title, field_label, labelled_field,
+};
+use crate::config::{Config, ConfigStore, daily_hours_choices};
+use crate::domain::Language;
+use crate::domain::calendar::IsoDay;
+
+const MAX_NON_WORKING_DAYS: usize = 4;
+const CONTEXT: &str = "ConfigDialog";
+
+actions!(config_dialog, [Dismiss]);
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([KeyBinding::new("escape", Dismiss, Some(CONTEXT))]);
+}
+
+const WEEKDAYS: [(IsoDay, &str); 5] = [
+    (1, "monday"),
+    (2, "tuesday"),
+    (3, "wednesday"),
+    (4, "thursday"),
+    (5, "friday"),
+];
+
+pub enum ConfigDialogEvent {
+    Dismissed,
+    Saved {
+        config: Config,
+        redmine_changed: bool,
+    },
+    Failed,
+}
+
+pub struct ConfigDialog {
+    focus_handle: FocusHandle,
+    store: Arc<ConfigStore>,
+    original: Config,
+    draft: Config,
+    uri: Entity<InputState>,
+    api_key: Entity<InputState>,
+    theme_choice: Entity<SelectState<SearchableVec<ThemeItem>>>,
+    show_api_key_help: bool,
+    show_error: bool,
+    _theme_chosen: Subscription,
+}
+
+// The default theme has an empty name.
+#[derive(Clone)]
+struct ThemeItem {
+    name: SharedString,
+    title: SharedString,
+}
+
+impl SearchableListItem for ThemeItem {
+    type Value = SharedString;
+
+    fn title(&self) -> SharedString {
+        self.title.clone()
+    }
+
+    fn value(&self) -> &SharedString {
+        &self.name
+    }
+}
+
+fn theme_items(cx: &App) -> Vec<ThemeItem> {
+    let default = ThemeItem {
+        name: SharedString::default(),
+        title: tr(cx, "theme_default"),
+    };
+    let bundled = bundled_themes(cx).into_iter().map(|name| ThemeItem {
+        title: name.clone(),
+        name,
+    });
+    std::iter::once(default).chain(bundled).collect()
+}
+
+impl EventEmitter<ConfigDialogEvent> for ConfigDialog {}
+
+// A bundled theme decides light or dark; a theme the app no longer bundles falls back to the default.
+fn apply_theme_mode(config: &mut Config, cx: &App) {
+    let Some(name) = config.theme.as_deref() else {
+        return;
+    };
+    match theme_is_dark(name, cx) {
+        Some(dark) => config.dark_theme = dark,
+        None => config.theme = None,
+    }
+}
+
+impl ConfigDialog {
+    pub fn new(
+        store: Arc<ConfigStore>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> ConfigDialog {
+        let mut config = store.load();
+        apply_theme_mode(&mut config, cx);
+        let uri = cx.new(|cx| {
+            let mut input = InputState::new(window, cx);
+            input.set_value(config.redmine_uri.clone(), window, cx);
+            input
+        });
+        let api_key = cx.new(|cx| {
+            let mut input = InputState::new(window, cx).masked(true);
+            input.set_value(config.api_key.clone(), window, cx);
+            input
+        });
+        let theme_choice = cx.new(|cx| {
+            let mut state = SelectState::new(SearchableVec::new(theme_items(cx)), None, window, cx)
+                .searchable(true);
+            let selected = SharedString::from(config.theme.clone().unwrap_or_default());
+            state.set_selected_value(&selected, window, cx);
+            state
+        });
+        let theme_chosen = cx.subscribe(
+            &theme_choice,
+            |this, _, event: &SelectEvent<SearchableVec<ThemeItem>>, cx| {
+                if let SelectEvent::Confirm(Some(name)) = event {
+                    this.choose_theme(name, cx);
+                }
+            },
+        );
+        window.focus(&uri.focus_handle(cx), cx);
+        ConfigDialog {
+            focus_handle: cx.focus_handle(),
+            store,
+            original: config.clone(),
+            draft: config,
+            uri,
+            api_key,
+            theme_choice,
+            show_api_key_help: false,
+            show_error: false,
+            _theme_chosen: theme_chosen,
+        }
+    }
+
+    fn choose_theme(&mut self, name: &SharedString, cx: &mut Context<Self>) {
+        self.draft.theme = (!name.is_empty()).then(|| name.to_string());
+        // The Kotlin app, which has no theme choice, then follows the theme's mode.
+        apply_theme_mode(&mut self.draft, cx);
+        cx.notify();
+    }
+
+    fn save(&mut self, cx: &mut Context<Self>) {
+        self.draft.redmine_uri = self.uri.read(cx).value().trim().to_owned();
+        self.draft.api_key = self.api_key.read(cx).value().trim().to_owned();
+        if self.draft.redmine_uri.is_empty() || self.draft.api_key.is_empty() {
+            self.show_error = true;
+            cx.notify();
+            return;
+        }
+        if let Err(error) = self.store.save(&self.draft) {
+            log::error!("saving the configuration failed: {error:#}");
+            self.show_error = true;
+            cx.emit(ConfigDialogEvent::Failed);
+            cx.notify();
+            return;
+        }
+        let redmine_changed = self.original.redmine_uri != self.draft.redmine_uri
+            || self.original.api_key != self.draft.api_key;
+        cx.emit(ConfigDialogEvent::Saved {
+            config: self.store.load(),
+            redmine_changed,
+        });
+    }
+
+    fn toggle_day(&mut self, iso: IsoDay, cx: &mut Context<Self>) {
+        let days = &mut self.draft.non_working_iso_days;
+        if let Some(position) = days.iter().position(|day| *day == iso) {
+            days.remove(position);
+        } else if days.len() < MAX_NON_WORKING_DAYS {
+            days.push(iso);
+            days.sort_unstable();
+        }
+        cx.notify();
+    }
+
+    fn render_row(label: SharedString, control: impl IntoElement) -> impl IntoElement {
+        div()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap_3()
+            .child(div().body().child(label))
+            .child(control)
+    }
+
+    fn render_choice(
+        id: impl Into<gpui::ElementId>,
+        label: SharedString,
+        selected: bool,
+        enabled: bool,
+        cx: &mut Context<Self>,
+        on_click: impl Fn(&mut Self, &mut Context<Self>) + 'static,
+    ) -> Button {
+        let kind = if selected {
+            ButtonKind::Filled
+        } else {
+            ButtonKind::Outlined
+        };
+        button(
+            id,
+            label,
+            kind,
+            enabled,
+            cx.listener(move |this, _, _, cx| on_click(this, cx)),
+        )
+        .small()
+    }
+}
+
+impl Focusable for ConfigDialog {
+    fn focus_handle(&self, _: &App) -> FocusHandle {
+        self.focus_handle.clone()
+    }
+}
+
+impl Render for ConfigDialog {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let palette = theme(cx);
+        let language = self.draft.language;
+        let uri_focused = self.uri.focus_handle(cx).is_focused(window);
+        let key_focused = self.api_key.focus_handle(cx).is_focused(window);
+        let uri_missing = self.show_error && self.uri.read(cx).value().trim().is_empty();
+        let key_missing = self.show_error && self.api_key.read(cx).value().trim().is_empty();
+        let languages = [Language::French, Language::English].map(|choice| {
+            let label = tr(
+                cx,
+                if choice == Language::French {
+                    "language_fr"
+                } else {
+                    "language_en"
+                },
+            );
+            Self::render_choice(
+                ("language", choice as usize),
+                label,
+                language == choice,
+                true,
+                cx,
+                move |this, cx| {
+                    this.draft.language = choice;
+                    cx.notify();
+                },
+            )
+        });
+        let daily_choices: Vec<_> = daily_hours_choices()
+            .into_iter()
+            .rev()
+            .enumerate()
+            .map(|(index, hours)| {
+                let label = trf(cx, "hours_format", &[hours.format(language).into()]);
+                let selected = self.draft.daily_hours == hours;
+                Self::render_choice(
+                    ("daily", index),
+                    label,
+                    selected,
+                    true,
+                    cx,
+                    move |this, cx| {
+                        this.draft.daily_hours = hours;
+                        cx.notify();
+                    },
+                )
+            })
+            .collect();
+        let limit_reached = self.draft.non_working_iso_days.len() >= MAX_NON_WORKING_DAYS;
+        let day_chips: Vec<_> = WEEKDAYS
+            .iter()
+            .map(|(iso, key)| {
+                let iso = *iso;
+                let selected = self.draft.non_working_iso_days.contains(&iso);
+                Self::render_choice(
+                    ("non-working", iso as usize),
+                    tr(cx, key),
+                    selected,
+                    selected || !limit_reached,
+                    cx,
+                    move |this, cx| this.toggle_day(iso, cx),
+                )
+            })
+            .collect();
+        let working_days = 5 - self.draft.non_working_iso_days.len() as i32;
+        let weekly = self.draft.daily_hours * working_days;
+        let dark = self.draft.dark_theme;
+        let themed = self.draft.theme.is_some();
+        let connection = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(section_title(tr(cx, "settings_section_redmine"), &palette))
+            .child(labelled_field(
+                field_label(tr(cx, "redmine_uri"), uri_focused, uri_missing, &palette),
+                text_input(&self.uri, uri_missing, &palette),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(labelled_field(
+                        field_label(tr(cx, "api_key"), key_focused, key_missing, &palette),
+                        text_input(&self.api_key, key_missing, &palette).mask_toggle(),
+                    ))
+                    .child(
+                        div().flex().child(
+                            button(
+                                "api-key-help",
+                                tr(cx, "api_key_help"),
+                                ButtonKind::Text,
+                                true,
+                                cx.listener(|this, _, _, cx| {
+                                    this.show_api_key_help = !this.show_api_key_help;
+                                    cx.notify();
+                                }),
+                            )
+                            .icon(Icon::new(IconName::Info))
+                            .small(),
+                        ),
+                    )
+                    .when(self.show_api_key_help, |column| {
+                        column.child(
+                            div()
+                                .p_3()
+                                .rounded(RADIUS_MD)
+                                .bg(palette.muted)
+                                .caption()
+                                .whitespace_normal()
+                                .child(tr(cx, "api_key_help_content")),
+                        )
+                    }),
+            );
+        let preferences = div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(section_title(
+                tr(cx, "settings_section_preferences"),
+                &palette,
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().body().child(tr(cx, "theme_label")))
+                    .child(
+                        Select::new(&self.theme_choice)
+                            .id("theme")
+                            .accessibility_label(tr(cx, "theme_label"))
+                            .search_placeholder(tr(cx, "search"))
+                            .menu_max_h(px(320.)),
+                    ),
+            )
+            .child(Self::render_row(
+                tr(cx, "dark_theme"),
+                // A named theme is light or dark by itself.
+                Switch::new("dark-theme")
+                    .checked(dark)
+                    .disabled(themed)
+                    .accessibility_label(tr(cx, "dark_theme"))
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.draft.dark_theme = *checked;
+                        cx.notify();
+                    })),
+            ))
+            .child(Self::render_row(
+                tr(cx, "language"),
+                div().flex().gap_1().children(languages),
+            ))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().body().child(tr(cx, "hours_per_day")))
+                    .child(div().flex().flex_wrap().gap_1().children(daily_choices)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(div().body().child(tr(cx, "non_working_days_label")))
+                    .child(div().flex().flex_wrap().gap_1().children(day_chips))
+                    .child(div().caption().text_color(palette.text_muted).child(trf(
+                        cx,
+                        "working_weekly_hours",
+                        &[weekly.format(language).into()],
+                    ))),
+            );
+        let fields = div()
+            .id("config-fields")
+            .flex()
+            .flex_col()
+            .flex_shrink(1.)
+            .min_h_0()
+            .overflow_y_scroll()
+            .gap_5()
+            .child(connection)
+            .child(Separator::horizontal().color(palette.border))
+            .child(preferences)
+            .when(self.show_error, |column| {
+                column.child(
+                    div()
+                        .body()
+                        .text_color(palette.danger)
+                        .child(tr(cx, "configuration_error")),
+                )
+            });
+        div()
+            .key_context(CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|_, _: &Dismiss, _, cx| cx.emit(ConfigDialogEvent::Dismissed)))
+            .flex()
+            .flex_col()
+            .min_h_0()
+            .gap_5()
+            .child(dialog_title(tr(cx, "configuration_title")))
+            .child(fields)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .caption()
+                            .text_color(palette.text_muted)
+                            .child(format!(
+                                "{}: {}",
+                                tr(cx, "version"),
+                                env!("CARGO_PKG_VERSION")
+                            )),
+                    )
+                    .child(dialog_actions([
+                        button(
+                            "config-cancel",
+                            tr(cx, "cancel_action"),
+                            ButtonKind::Outlined,
+                            true,
+                            cx.listener(|_, _, _, cx| cx.emit(ConfigDialogEvent::Dismissed)),
+                        )
+                        .into_any_element(),
+                        button(
+                            "config-save",
+                            tr(cx, "save"),
+                            ButtonKind::Filled,
+                            true,
+                            cx.listener(|this, _, _, cx| this.save(cx)),
+                        )
+                        .into_any_element(),
+                    ])),
+            )
+    }
+}
+
+fn section_title(text: SharedString, palette: &Theme) -> Div {
+    div()
+        .caption()
+        .font_weight(gpui::FontWeight::SEMIBOLD)
+        .text_color(palette.text_muted)
+        .child(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{TestAppContext, VisualTestContext};
+
+    use super::*;
+    use crate::config::prefs::MemoryStore;
+
+    fn config(theme: Option<&str>, dark_theme: bool) -> Config {
+        Config {
+            theme: theme.map(str::to_owned),
+            dark_theme,
+            ..Config::default()
+        }
+    }
+
+    #[gpui::test]
+    fn a_bundled_theme_sets_the_mode_and_an_unknown_one_falls_back_to_the_default(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(|cx| {
+            crate::ui::kit::init(cx);
+            let cases = [
+                (
+                    config(Some("Catppuccin Mocha"), false),
+                    config(Some("Catppuccin Mocha"), true),
+                ),
+                (
+                    config(Some("Catppuccin Latte"), true),
+                    config(Some("Catppuccin Latte"), false),
+                ),
+                (config(Some("Removed"), true), config(None, true)),
+            ];
+            for (mut stored, shown) in cases {
+                apply_theme_mode(&mut stored, cx);
+                assert_eq!(shown, stored);
+            }
+        });
+    }
+
+    #[gpui::test]
+    fn the_theme_list_starts_on_the_saved_theme_and_sets_its_mode(cx: &mut TestAppContext) {
+        let preferences = MemoryStore::with(&[("redmine.theme", "Gruvbox Light")]);
+        let store = Arc::new(ConfigStore::new(Box::new(preferences), Box::new(|_| None)));
+        let (dialog, cx) =
+            crate::ui::open_in_window(cx, |window, cx| ConfigDialog::new(store, window, cx));
+        let selected = |cx: &mut VisualTestContext| {
+            dialog.read_with(cx, |dialog, cx| {
+                dialog.theme_choice.read(cx).selected_value().cloned()
+            })
+        };
+        assert_eq!(Some("Gruvbox Light".into()), selected(cx));
+
+        dialog.update(cx, |dialog, cx| {
+            dialog.choose_theme(&"Tokyo Night".into(), cx)
+        });
+        let draft = dialog.read_with(cx, |dialog, _| dialog.draft.clone());
+        assert_eq!(
+            (Some("Tokyo Night".to_owned()), true),
+            (draft.theme, draft.dark_theme)
+        );
+
+        dialog.update(cx, |dialog, cx| {
+            dialog.choose_theme(&SharedString::default(), cx)
+        });
+        let draft = dialog.read_with(cx, |dialog, _| dialog.draft.clone());
+        assert_eq!((None, true), (draft.theme, draft.dark_theme));
+    }
+}
