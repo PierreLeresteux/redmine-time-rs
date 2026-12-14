@@ -13,8 +13,7 @@ use gpui_kit::component::input::InputState;
 use gpui_kit::component::searchable_list::{SearchableListItem, SearchableVec};
 use gpui_kit::component::select::{Select, SelectEvent, SelectState};
 use gpui_kit::component::separator::Separator;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable as _, Icon, Sizable as _};
+use gpui_kit::component::{Icon, Sizable as _};
 
 use super::kit::{bundled_themes, text_input, theme_is_dark};
 
@@ -208,6 +207,27 @@ impl ConfigDialog {
             .child(control)
     }
 
+    // A named theme is light or dark by itself.
+    fn render_modes(dark: bool, themed: bool, cx: &mut Context<Self>) -> [Button; 2] {
+        [
+            ("theme-light", "theme_light", false),
+            ("theme-dark", "theme_dark", true),
+        ]
+        .map(|(id, key, mode)| {
+            Self::render_choice(
+                id,
+                tr(cx, key),
+                dark == mode,
+                !themed,
+                cx,
+                move |this, cx| {
+                    this.draft.dark_theme = mode;
+                    cx.notify();
+                },
+            )
+        })
+    }
+
     fn render_choice(
         id: impl Into<gpui::ElementId>,
         label: SharedString,
@@ -365,25 +385,22 @@ impl Render for ConfigDialog {
                     .gap_2()
                     .child(field_label(tr(cx, "theme_label"), false, false, &palette))
                     .child(
-                        Select::new(&self.theme_choice)
-                            .id("theme")
-                            .accessibility_label(tr(cx, "theme_label"))
-                            .search_placeholder(tr(cx, "search"))
-                            .menu_max_h(px(320.)),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div().flex_1().min_w_0().child(
+                                    Select::new(&self.theme_choice)
+                                        .id("theme")
+                                        .accessibility_label(tr(cx, "theme_label"))
+                                        .search_placeholder(tr(cx, "search"))
+                                        .menu_max_h(px(320.)),
+                                ),
+                            )
+                            .children(Self::render_modes(dark, themed, cx)),
                     ),
             )
-            .child(Self::render_row(
-                tr(cx, "dark_theme"),
-                // A named theme is light or dark by itself.
-                Switch::new("dark-theme")
-                    .checked(dark)
-                    .disabled(themed)
-                    .accessibility_label(tr(cx, "dark_theme"))
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.draft.dark_theme = *checked;
-                        cx.notify();
-                    })),
-            ))
             .child(Self::render_row(
                 tr(cx, "language"),
                 div().flex().gap_1().children(languages),

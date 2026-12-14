@@ -5,8 +5,8 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use gpui::{
-    Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, ScrollHandle,
-    SharedString, Subscription, Task, Window, actions, div, prelude::*, px,
+    Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, Hsla, Pixels,
+    ScrollHandle, SharedString, Subscription, Task, Window, actions, div, prelude::*, px,
 };
 use jiff::civil::Date;
 
@@ -793,6 +793,16 @@ impl AbsencesDialog {
             .into_any_element()
     }
 
+    // Loading keeps the table's height, so the dialog does not jump when the month arrives.
+    fn body_height(&self) -> Pixels {
+        match self.state {
+            State::Loading | State::Loaded(_) => px(560.),
+            State::SignedOut { .. } | State::SigningIn | State::Hidden(_) | State::Failed(_) => {
+                px(280.)
+            }
+        }
+    }
+
     fn render_body(&mut self, palette: &Theme, cx: &mut Context<Self>) -> gpui::AnyElement {
         match &self.state {
             State::Loading => Self::centered([
@@ -1469,7 +1479,13 @@ impl Render for AbsencesDialog {
             .min_h_0()
             .child(div().pb_4().child(self.render_header(&palette, cx)))
             .child(row_divider(&palette))
-            .child(div().h(px(560.)).flex_shrink(1.).min_h_0().child(body))
+            .child(
+                div()
+                    .h(self.body_height())
+                    .flex_shrink(1.)
+                    .min_h_0()
+                    .child(body),
+            )
             .child(row_divider(&palette))
             .child(div().pt_4().child(self.render_footer(&palette, cx)))
             .children(

@@ -7,7 +7,8 @@ use std::time::Duration;
 use gpui::{
     Anchor, AnyElement, App, AsyncApp, Context, Div, Entity, FocusHandle, Focusable, FontWeight,
     HighlightStyle, Hsla, KeyBinding, MouseButton, Pixels, ScrollHandle, SharedString, StyledText,
-    Subscription, Task, WeakEntity, Window, actions, div, prelude::*, px, relative,
+    Subscription, Task, WeakEntity, Window, actions, div, linear_color_stop, linear_gradient,
+    prelude::*, px, relative,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::alert::Alert;
@@ -1738,7 +1739,9 @@ impl MainView {
             .flex_none()
             .w(px(60.))
             .gap_1()
-            .p_1p5()
+            .px_1p5()
+            .pt_2p5()
+            .pb_1p5()
             .border_r_1()
             .border_color(palette.border)
             .bg(palette.surface)
@@ -1881,20 +1884,28 @@ impl MainView {
                 );
             }
         }
-        div()
+        let list = div()
             .id("entries")
             .flex_1()
             .min_h_0()
-            .mt_2()
-            .border_t_1()
-            .border_color(palette.border)
             .overflow_y_scroll()
             .track_scroll(&self.list_scroll)
             .px_5()
             .pb_5()
             .flex()
             .flex_col()
-            .children(children)
+            .children(children);
+        div()
+            .relative()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .mt_2()
+            .border_t_1()
+            .border_color(palette.border)
+            .child(list)
+            .child(list_top_fade(palette))
             .into_any_element()
     }
 
@@ -2829,6 +2840,21 @@ impl MainView {
             )
             .child(self.render_form_panel(layout, palette))
     }
+}
+
+// At rest it covers the first day header's top padding, so it only shows once the list scrolls.
+fn list_top_fade(palette: &Theme) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .right_0()
+        .h(px(12.))
+        .bg(linear_gradient(
+            180.,
+            linear_color_stop(palette.background, 0.),
+            linear_color_stop(palette.background.opacity(0.), 1.),
+        ))
 }
 
 // Out of the label's flow, so the current week's label stays centred like the others.

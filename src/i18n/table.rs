@@ -161,7 +161,8 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     ("excess_hours", "Vous avez %s heures de plus que %s heures"),
     ("perfect_hours", "Journée complète (%s heures) ✓"),
-    ("dark_theme", "Thème sombre"),
+    ("theme_light", "Clair"),
+    ("theme_dark", "Sombre"),
     ("previous_day", "Jour précédent"),
     ("next_day", "Jour suivant"),
     ("previous_day_entry", "Saisie précédente du jour"),
@@ -460,7 +461,7 @@ pub(super) const FR: &[(&str, &str)] = &[
     ),
     (
         "help_settings_look",
-        "Section Préférences : la langue, le thème, avec une recherche parmi les thèmes, et le thème sombre.",
+        "Section Préférences : la langue, et le thème, avec une recherche parmi les thèmes ; Clair ou Sombre choisit le mode du thème Pack Solutions.",
     ),
     (
         "help_settings_days",
@@ -818,7 +819,8 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("missing_hours", "Missing %s hours to reach %s hours"),
     ("excess_hours", "You have %s hours more than %s hours"),
     ("perfect_hours", "Full day (%s hours) ✓"),
-    ("dark_theme", "Dark Theme"),
+    ("theme_light", "Light"),
+    ("theme_dark", "Dark"),
     ("previous_day", "Previous Day"),
     ("next_day", "Next Day"),
     ("previous_day_entry", "Previous entry of the day"),
@@ -1093,7 +1095,7 @@ pub(super) const EN: &[(&str, &str)] = &[
     ),
     (
         "help_settings_look",
-        "Preferences section: the language, the theme, with a search among the themes, and the dark theme.",
+        "Preferences section: the language, and the theme, with a search among the themes; Light or Dark picks the mode of the Pack Solutions theme.",
     ),
     (
         "help_settings_days",
