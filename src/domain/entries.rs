@@ -70,6 +70,21 @@ pub fn duplicate_dates(
     }
 }
 
+/// The days of `from..=to` an entry typed for the range goes to: working days that are not full yet, since Redmine
+/// keeps nothing on a full day.
+pub fn range_entry_dates(
+    from: Date,
+    to: Date,
+    entries: &[TimeEntry],
+    non_working_iso_days: &[IsoDay],
+    daily_hours: Hours,
+) -> Vec<Date> {
+    days(from, to)
+        .filter(|&day| is_business_day(day, non_working_iso_days))
+        .filter(|&day| !is_day_full(hours_on(entries, day), daily_hours))
+        .collect()
+}
+
 /// The first weekday after `date`, ignoring the configured non-working days: the range dialog's default.
 pub fn next_weekday(date: Date) -> Date {
     next_business_day(date, &[])
@@ -189,6 +204,25 @@ mod tests {
         year: 2026,
         month: 11,
     };
+
+    #[test]
+    fn a_range_skips_weekends_non_working_days_and_full_days() {
+        let entries = [
+            entry(1, date(2026, 11, 3), 7.5),
+            entry(2, date(2026, 11, 4), 3.0),
+        ];
+        let wednesdays_off = [3];
+        assert_eq!(
+            vec![date(2026, 11, 2), date(2026, 11, 5), date(2026, 11, 6)],
+            range_entry_dates(
+                date(2026, 11, 1),
+                date(2026, 11, 8),
+                &entries,
+                &wednesdays_off,
+                Hours::of(7.5)
+            )
+        );
+    }
 
     #[test]
     fn a_moved_entry_replaces_its_old_row() {

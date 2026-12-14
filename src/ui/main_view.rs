@@ -132,6 +132,18 @@ enum Dialog {
     Absences(Entity<AbsencesDialog>),
     Help(Entity<HelpDialog>),
     Update,
+    EntryDetails(TimeEntry),
+    DayDetails(Date),
+}
+
+/// How the month's entries are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum ViewMode {
+    /// The weekly bars, the list of entries by day and the entry form.
+    #[default]
+    Detailed,
+    /// A calendar of the month, one week per row.
+    Month,
 }
 
 impl Dialog {
@@ -148,6 +160,8 @@ enum Leave {
     Select(TimeEntry),
     CopyToForm(TimeEntry),
     Impersonate(Option<User>),
+    /// Days picked in the month view, first to last.
+    Days(Date, Date),
 }
 
 pub struct MainView {
@@ -183,6 +197,12 @@ pub struct MainView {
     dialog: Option<Dialog>,
     pending_leave: Option<Leave>,
     pane: Pane,
+    view_mode: ViewMode,
+    /// The days being picked in the month view, as (first clicked, last reached).
+    month_selection: Option<(Date, Date)>,
+    selecting_days: bool,
+    /// The days the form was opened for in the month view, first to last.
+    days_panel: Option<(Date, Date)>,
     toasts: Vec<Toast>,
     next_toast_id: u64,
     celebration: Option<(Celebration, Task<()>)>,
@@ -251,6 +271,10 @@ impl MainView {
             dialog: None,
             pending_leave: None,
             pane: Pane::default(),
+            view_mode: ViewMode::default(),
+            month_selection: None,
+            selecting_days: false,
+            days_panel: None,
             toasts: Vec::new(),
             next_toast_id: 0,
             celebration: None,
@@ -436,6 +460,8 @@ impl MainView {
     fn on_form_event(&mut self, event: &FormEvent, cx: &mut Context<Self>) {
         match event {
             FormEvent::Save(entry) => self.save_entry(entry.clone(), cx),
+            FormEvent::SaveRange(entry, dates) => self.save_range(entry.clone(), dates.clone(), cx),
+            FormEvent::Cancelled => self.close_days_panel(cx),
             FormEvent::MonthRequested(month) => {
                 if *month == self.month {
                     self.load_entries(*month, cx)
@@ -449,6 +475,10 @@ impl MainView {
     }
 
     fn change_month(&mut self, month: YearMonth, cx: &mut Context<Self>) {
+        if self.days_panel.is_some() {
+            self.close_days_panel(cx);
+            self.form.update(cx, |form, cx| form.clear_range(cx));
+        }
         self.month = month;
         self.selected_ids.clear();
         self.load_entries(month, cx);
@@ -474,7 +504,7 @@ impl MainView {
         let form = self.form.read(cx);
         let replaces_form = match leave {
             // Without an open entry, the new-entry form keeps what was typed: nothing is lost.
-            Leave::Month(_) => form.is_editing(),
+            Leave::Month(_) | Leave::Days(..) => form.is_editing(),
             _ => true,
         };
         if replaces_form && form.has_changes() {
@@ -521,7 +551,14 @@ impl MainView {
                     form.copy_from(entry, cx);
                 });
             }
+            Leave::Days(from, to) => {
+                self.days_panel = Some((from, to));
+                self.pane = Pane::Form;
+                self.form
+                    .update(cx, |form, cx| form.set_range(from, to, cx));
+            }
             Leave::Impersonate(user) => {
+                self.close_days_panel(cx);
                 self.impersonated = user;
                 self.client.set_impersonation(self.impersonated_login());
                 self.selected_ids.clear();
@@ -790,6 +827,8 @@ impl MainView {
             };
             let previous_total = (month == started_in).then_some(previous_total);
             let _ = this.update(cx, |this, cx| {
+                // A range typed in the form waits on these writes, even when none of them went through.
+                this.form.update(cx, |form, cx| form.save_finished(cx));
                 if let Some(error) = &failure {
                     this.handle_error(error, cx);
                 }
@@ -810,6 +849,33 @@ impl MainView {
                 cx.notify();
             });
         });
+    }
+
+    fn save_range(&mut self, entry: TimeEntry, dates: Vec<Date>, cx: &mut Context<Self>) {
+        let write = move |client: &RedmineClient, date: &Date| {
+            client.create_time_entry(&TimeEntry {
+                id: None,
+                date: *date,
+                ..entry.clone()
+            })
+        };
+        self.write_entries(dates, write, Self::range_saved, cx);
+    }
+
+    fn range_saved(&mut self, created: &[TimeEntry], cx: &mut Context<Self>) {
+        self.entries_duplicated(created, cx);
+        self.close_days_panel(cx);
+        self.form.update(cx, |form, cx| {
+            form.open_entry(None, None, cx);
+            form.follow_initial_date(cx);
+        });
+    }
+
+    fn close_days_panel(&mut self, cx: &mut Context<Self>) {
+        self.month_selection = None;
+        self.selecting_days = false;
+        self.days_panel = None;
+        cx.notify();
     }
 
     // Otherwise the list misses entries just written, and the form would offer to write them again.
@@ -1350,6 +1416,7 @@ impl MainView {
                     Some(CONTEXT),
                 ),
             )
+            .child(self.render_view_toggle(cx))
             .when(layout == Layout::Wide, |row| {
                 row.child(self.render_today(palette, cx).ml_3())
             })
@@ -1406,6 +1473,29 @@ impl MainView {
                     .child(settings)
                     .children(self.render_user(layout, palette, cx)),
             )
+    }
+
+    fn render_view_toggle(&self, cx: &mut Context<Self>) -> Button {
+        let (name, label, next) = match self.view_mode {
+            ViewMode::Detailed => (IconName::CalendarRange, "month_view", ViewMode::Month),
+            ViewMode::Month => (IconName::List, "detailed_view", ViewMode::Detailed),
+        };
+        icon_button(
+            "view-toggle",
+            icon(name),
+            tr(cx, label),
+            true,
+            cx.listener(move |this, _, _, cx| {
+                if this.days_panel.is_some() {
+                    this.close_days_panel(cx);
+                    this.form.update(cx, |form, cx| form.clear_range(cx));
+                }
+                this.view_mode = next;
+                this.scroll_to_selected_week = next == ViewMode::Detailed;
+                cx.notify();
+            }),
+        )
+        .ml_1()
     }
 
     fn render_update_button(&self, palette: &Theme, cx: &mut Context<Self>) -> Option<Div> {
@@ -2412,6 +2502,8 @@ impl MainView {
                 )
             }
             Dialog::Update => self.render_update(self.update.as_ref()?, palette, cx),
+            Dialog::EntryDetails(entry) => self.render_entry_details(entry, palette, cx),
+            Dialog::DayDetails(date) => self.render_day_details(*date, palette, cx),
             Dialog::BulkEdit(dialog) => modal("bulk-edit-dialog", 600., palette, dialog.clone()),
             Dialog::Config(dialog) => modal("config-dialog", 560., palette, dialog.clone()),
             Dialog::Absences(dialog) => modal("absences-dialog", 960., palette, dialog.clone()),
@@ -2798,6 +2890,31 @@ impl MainView {
         window: &Window,
         cx: &mut Context<Self>,
     ) -> Div {
+        if self.view_mode == ViewMode::Month {
+            let panel = self
+                .days_panel
+                .is_some()
+                .then(|| self.render_form_panel(layout, palette));
+            if layout == Layout::Narrow
+                && let Some(panel) = panel
+            {
+                return div().flex().flex_1().min_h_0().child(panel);
+            }
+            return div()
+                .flex()
+                .flex_1()
+                .min_h_0()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w_0()
+                        .child(self.render_summary(palette, window, cx))
+                        .child(self.render_month_grid(palette, cx)),
+                )
+                .children(panel);
+        }
         // A narrow window keeps the form's width for its fields.
         let weeks = (layout != Layout::Narrow || self.pane == Pane::List)
             .then(|| self.render_week_column(palette, cx));
@@ -2951,6 +3068,8 @@ impl Render for MainView {
             .child(self.render_toasts(&palette))
     }
 }
+
+mod month_grid;
 
 #[cfg(test)]
 mod journey_tests;

@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::config::prefs::MemoryStore;
-use crate::domain::calendar::is_business_day;
+use crate::domain::calendar::{is_business_day, iso_day};
 use crate::domain::{Activity, Issue, Project};
 use crate::http::fake::{FakeTransport, ok, status};
 use crate::http::{Method, Request, Response, TransportError};
@@ -252,6 +252,127 @@ fn a_new_entry_typed_from_the_keyboard_is_created_on_the_first_incomplete_day(
                     && toast.text == "Saisie de temps créée avec succès")
         );
     });
+}
+
+#[gpui::test]
+fn the_month_view_shows_an_entry_whose_details_close_on_escape(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    type_new_entry(cx);
+    cx.simulate_keystrokes(save_keystroke());
+    cx.run_until_parked();
+
+    journey.view.update(cx, |view, cx| {
+        view.view_mode = ViewMode::Month;
+        let entry = view.entries[0].clone();
+        view.dialog = Some(Dialog::EntryDetails(entry));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    journey.view.read_with(cx, |view, _| {
+        assert!(view.dialog.is_none(), "Escape closes the details");
+        assert_eq!(ViewMode::Month, view.view_mode, "the month view stays");
+    });
+}
+
+#[gpui::test]
+fn days_picked_in_the_month_view_get_one_entry_per_working_day(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    type_new_entry(cx);
+    let month = YearMonth::current();
+    let working: Vec<Date> = crate::domain::calendar::days(month.first_day(), month.last_day())
+        .filter(|day| is_business_day(*day, &[]))
+        .collect();
+    let (from, to) = (working[0], working[3]);
+
+    journey.view.update(cx, |view, cx| {
+        view.view_mode = ViewMode::Month;
+        view.start_day_selection(to, false, cx);
+        view.extend_day_selection(from, true, cx);
+        view.finish_day_selection(cx);
+    });
+    cx.run_until_parked();
+    journey.view.read_with(cx, |view, _| {
+        assert_eq!(
+            Some((from, to)),
+            view.days_panel,
+            "dragging backwards still orders the days"
+        );
+    });
+
+    cx.simulate_keystrokes(save_keystroke());
+    cx.run_until_parked();
+
+    let mut dates: Vec<String> = posted(&journey)
+        .iter()
+        .map(|body| body["time_entry"]["spent_on"].as_str().unwrap().to_owned())
+        .collect();
+    dates.sort();
+    assert_eq!(
+        working[0..=3]
+            .iter()
+            .map(|day| day.to_string())
+            .collect::<Vec<_>>(),
+        dates
+    );
+    journey.view.read_with(cx, |view, _| {
+        assert_eq!(
+            None, view.days_panel,
+            "the form closes once the range is saved"
+        );
+        assert_eq!(4, view.entries.len());
+    });
+}
+
+#[gpui::test]
+fn weekends_cannot_be_picked_in_the_month_view(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    let month = YearMonth::current();
+    let all: Vec<Date> =
+        crate::domain::calendar::days(month.first_day(), month.last_day()).collect();
+    let saturday = *all.iter().find(|day| iso_day(**day) == 6).unwrap();
+    let working = first_working_day();
+
+    journey.view.update(cx, |view, cx| {
+        view.view_mode = ViewMode::Month;
+        view.start_day_selection(saturday, false, cx);
+        assert!(!view.selecting_days, "a weekend day starts nothing");
+        view.start_day_selection(working, false, cx);
+        view.extend_day_selection(saturday, true, cx);
+        view.finish_day_selection(cx);
+    });
+    cx.run_until_parked();
+
+    journey.view.read_with(cx, |view, _| {
+        assert_eq!(
+            Some((working, working)),
+            view.days_panel,
+            "dragging onto a weekend keeps the last working day reached"
+        );
+    });
+}
+
+#[gpui::test]
+fn the_details_of_a_day_close_on_escape(cx: &mut TestAppContext) {
+    let (journey, cx) = open(cx);
+    type_new_entry(cx);
+    cx.simulate_keystrokes(save_keystroke());
+    cx.run_until_parked();
+
+    journey.view.update(cx, |view, cx| {
+        view.view_mode = ViewMode::Month;
+        view.dialog = Some(Dialog::DayDetails(view.entries[0].date));
+        cx.notify();
+    });
+    cx.run_until_parked();
+    cx.simulate_keystrokes("escape");
+    cx.run_until_parked();
+
+    journey
+        .view
+        .read_with(cx, |view, _| assert!(view.dialog.is_none()));
 }
 
 #[gpui::test]

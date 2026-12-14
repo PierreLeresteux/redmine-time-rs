@@ -5,8 +5,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use gpui::{
-    App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, KeyBinding, SharedString,
-    Subscription, Task, Window, actions, div, prelude::*, px,
+    App, Context, Div, Entity, EventEmitter, FocusHandle, Focusable, FontWeight, KeyBinding,
+    SharedString, Subscription, Task, Window, actions, div, prelude::*, px,
 };
 use gpui_kit::assets::IconName;
 use gpui_kit::component::input::{
@@ -20,10 +20,11 @@ use super::kit::{
     ChoiceField, ChoiceLook, choice_field, choice_placeholder, comment_counter, hours_error_text,
     text_input,
 };
-use super::theme::{Theme, Typography as _, language, theme, tr, trf};
+use super::theme::{RADIUS_MD, Theme, Typography as _, language, theme, tr, trf};
 use super::widgets::{ButtonKind, button, field_label, hint, icon_button, labelled_field};
 use crate::domain::calendar::{IsoDay, YearMonth, iso_day, today};
 use crate::domain::day_copy::{DayCopy, plan_day_copy};
+use crate::domain::entries::range_entry_dates;
 use crate::domain::form::{
     DayView, Draft, HoursHint, accepts_comment_input, accepts_hours_input, comment_length,
     entry_to_show,
@@ -47,6 +48,9 @@ pub fn bind_keys(cx: &mut App) {
 
 pub enum FormEvent {
     Save(TimeEntry),
+    /// One copy of the entry per date.
+    SaveRange(TimeEntry, Vec<Date>),
+    Cancelled,
     MonthRequested(YearMonth),
     CopyDay(DayCopy),
     Error(SharedString),
@@ -65,6 +69,8 @@ pub struct EntryForm {
     client: Arc<RedmineClient>,
     focus_handle: FocusHandle,
     draft: Draft,
+    /// The last day of a range starting at the draft's date: the entry goes to each of its days.
+    range_end: Option<Date>,
     initial_date: Date,
     date_touched: bool,
     awaited_day: Option<(Date, Option<i32>)>,
@@ -175,6 +181,7 @@ impl EntryForm {
             client,
             focus_handle: cx.focus_handle(),
             draft: Draft::new(initial_date),
+            range_end: None,
             initial_date,
             date_touched: false,
             awaited_day: None,
@@ -299,6 +306,33 @@ impl EntryForm {
         cx.notify();
     }
 
+    /// A new entry for every day of `from..=to`; what was typed for a new entry stays.
+    pub fn set_range(&mut self, from: Date, to: Date, cx: &mut Context<Self>) {
+        self.open_new_entry(from, cx);
+        self.range_end = (to > from).then_some(to);
+        // A range shows no date picker to focus.
+        if self.range_end.is_some() {
+            self.focus_date = false;
+        }
+        self.sync_widgets(cx);
+    }
+
+    pub fn clear_range(&mut self, cx: &mut Context<Self>) {
+        self.range_end = None;
+        self.sync_widgets(cx);
+    }
+
+    fn range_dates(&self) -> Option<Vec<Date>> {
+        let to = self.range_end?;
+        Some(range_entry_dates(
+            self.draft.date,
+            to,
+            &self.logged,
+            &self.non_working,
+            self.daily,
+        ))
+    }
+
     /// Opens `entry`, or a new entry on `carried` (else the initial date) when `None`.
     pub fn open_entry(
         &mut self,
@@ -311,6 +345,7 @@ impl EntryForm {
             None => Draft::new(carried.unwrap_or(self.initial_date)),
         };
         self.date_touched = entry.is_none() && carried.is_some();
+        self.range_end = None;
         self.pending_copy = None;
         self.reveal_missing = false;
         self.date_picker
@@ -450,8 +485,14 @@ impl EntryForm {
         self.sync_widgets(cx);
     }
 
+    // A range is checked day by day when saved: the form only checks the hours against a whole day.
     fn day_view(&self) -> DayView {
-        DayView::new(&self.draft, &self.logged, self.loaded_month, self.daily)
+        let logged: &[TimeEntry] = if self.range_end.is_some() {
+            &[]
+        } else {
+            &self.logged
+        };
+        DayView::new(&self.draft, logged, self.loaded_month, self.daily)
     }
 
     fn open_new_entry(&mut self, day: Date, cx: &mut Context<Self>) {
@@ -516,7 +557,10 @@ impl EntryForm {
                     None => self.open_new_entry(day, cx),
                 }
             }
-            Switch::Cancel => self.reset_and_cancel(cx),
+            Switch::Cancel => {
+                self.reset_and_cancel(cx);
+                cx.emit(FormEvent::Cancelled);
+            }
         }
     }
 
@@ -542,6 +586,7 @@ impl EntryForm {
 
     fn can_submit(&self) -> bool {
         self.controls_enabled()
+            && self.range_dates().is_none_or(|dates| !dates.is_empty())
             && !self.copying_day
             && !self.loading_issues
             && (self.is_editing() || !self.day_view().is_full)
@@ -569,7 +614,10 @@ impl EntryForm {
         };
         self.saving = true;
         self.sync_widgets(cx);
-        cx.emit(FormEvent::Save(entry));
+        match self.range_dates() {
+            Some(dates) => cx.emit(FormEvent::SaveRange(entry, dates)),
+            None => cx.emit(FormEvent::Save(entry)),
+        }
     }
 
     /// Ends a save started with [`FormEvent::Save`]; on success the caller opens what the form shows next.
@@ -941,6 +989,52 @@ impl EntryForm {
             .children(hint_line)
     }
 
+    fn render_range(&self, to: Date, palette: &Theme, cx: &App) -> Div {
+        let lang = language(cx);
+        let count = self.range_dates().map_or(0, |dates| dates.len());
+        let (detail, color) = if count == 0 {
+            (tr(cx, "range_entry_no_days"), palette.warning)
+        } else {
+            (
+                trf(cx, "range_entry_days", &[count.into()]),
+                palette.text_muted,
+            )
+        };
+        let label = trf(
+            cx,
+            "date_range_label",
+            &[
+                i18n::format_short(lang, self.draft.date).into(),
+                i18n::format_short(lang, to).into(),
+            ],
+        );
+        labelled_field(
+            field_label(tr(cx, "date_label"), false, false, palette),
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .p_2()
+                .rounded(RADIUS_MD)
+                .bg(palette.accent_soft)
+                .child(Icon::new(IconName::CalendarRange).text_color(palette.on_accent_soft))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .child(
+                            div()
+                                .body()
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(palette.on_accent_soft)
+                                .child(label),
+                        )
+                        .child(div().caption().text_color(color).child(detail)),
+                ),
+        )
+    }
+
     fn render_comments(
         &self,
         palette: &Theme,
@@ -1041,8 +1135,9 @@ impl Render for EntryForm {
             .flex()
             .flex_col()
             .gap_4()
-            .child(
-                div()
+            .child(match self.range_end {
+                Some(to) => self.render_range(to, &palette, cx).into_any_element(),
+                None => div()
                     .flex()
                     .flex_col()
                     .gap_1()
@@ -1060,8 +1155,9 @@ impl Render for EntryForm {
                                 cx.listener(|this, _, _, cx| this.select_day(today(), cx)),
                             )),
                     )
-                    .child(self.render_day_navigator(&day, &palette, cx)),
-            )
+                    .child(self.render_day_navigator(&day, &palette, cx))
+                    .into_any_element(),
+            })
             .child(div().flex().flex_col().child(project).children(no_projects))
             .child(
                 div()
