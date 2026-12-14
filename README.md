@@ -25,6 +25,8 @@
 - **Fast entry.** Project, issue and activity are searchable from the keyboard; hours are checked against the daily
   hours; the form shows what is already logged on the chosen day. Copy an entry, repeat the last working day, or
   duplicate an entry over a range of working days.
+- **Month view.** A calendar of the month with a chip per entry, coloured by project. Pick working days by click,
+  drag or Shift-click to log one entry on each of them, limited to the hours each day has left.
 - **Bulk edit.** Select several entries and change their project, issue, activity, hours or comment in one go; only
   the fields you switch on change.
 - **Lucca absences.** Sign in to Lucca, map each leave type to a Redmine issue once, and import your leaves: the app

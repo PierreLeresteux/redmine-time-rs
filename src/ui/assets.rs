@@ -22,6 +22,7 @@ icon_assets!(
         CloudOff,
         CopyPlus,
         Download,
+        Eye,
         Hourglass,
         KeyRound,
         Keyboard,

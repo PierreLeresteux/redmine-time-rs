@@ -364,6 +364,10 @@ pub(super) const FR: &[(&str, &str)] = &[
         "help_navigation_form_month",
         "Choisir dans le formulaire un jour d'un autre mois fait passer la liste sur ce mois.",
     ),
+    (
+        "help_navigation_month_view",
+        "Le bouton à côté d'« Aujourd'hui » passe à la vue mois : un calendrier avec une pastille par saisie, colorée selon le projet. Cliquez sur une pastille pour son détail, sur l'œil d'un jour pour toutes ses saisies. Cliquez, glissez ou Maj-cliquez sur des jours ouvrés pour ouvrir le formulaire : une saisie est créée sur chaque jour ouvré pas encore complet, limitée aux heures qu'il lui reste.",
+    ),
     ("help_list_title", "Liste des saisies"),
     (
         "help_list_open",
@@ -670,6 +674,20 @@ pub(super) const FR: &[(&str, &str)] = &[
     ("cancel_action", "Annuler"),
     ("clear_form_action", "Effacer"),
     ("week_short", "S%d"),
+    ("month_view", "Vue mois"),
+    ("detailed_view", "Vue détaillée"),
+    ("entry_details_title", "Détail de la saisie"),
+    ("day_details", "Détail de la journée"),
+    ("date_range_label", "Du %s au %s"),
+    ("range_entry_days", "Jours ouvrés à compléter : %d"),
+    (
+        "range_entry_no_days",
+        "Aucun jour ouvré à compléter sur cette période",
+    ),
+    (
+        "range_entry_started_days",
+        "Jours déjà entamés, limités aux heures restantes : %d",
+    ),
     ("settings_section_redmine", "Connexion à Redmine"),
     ("settings_section_preferences", "Préférences"),
     ("theme_label", "Thème"),
@@ -998,6 +1016,10 @@ pub(super) const EN: &[(&str, &str)] = &[
         "help_navigation_form_month",
         "Picking a day of another month in the form moves the list to that month.",
     ),
+    (
+        "help_navigation_month_view",
+        "The button next to Today switches to the month view: a calendar with a chip per entry, coloured by project. Click a chip for its details, a day's eye for all its entries. Click, drag or Shift-click working days to open the form: an entry is created on each working day not full yet, limited to the hours it has left.",
+    ),
     ("help_list_title", "Time entry list"),
     (
         "help_list_open",
@@ -1295,6 +1317,20 @@ pub(super) const EN: &[(&str, &str)] = &[
     ("cancel_action", "Cancel"),
     ("clear_form_action", "Clear"),
     ("week_short", "W%d"),
+    ("month_view", "Month view"),
+    ("detailed_view", "Detailed view"),
+    ("entry_details_title", "Entry details"),
+    ("day_details", "Day details"),
+    ("date_range_label", "From %s to %s"),
+    ("range_entry_days", "Working days to fill: %d"),
+    (
+        "range_entry_no_days",
+        "No working day left to fill in this period",
+    ),
+    (
+        "range_entry_started_days",
+        "Days already started, limited to their remaining hours: %d",
+    ),
     ("settings_section_redmine", "Redmine connection"),
     ("settings_section_preferences", "Preferences"),
     ("theme_label", "Theme"),

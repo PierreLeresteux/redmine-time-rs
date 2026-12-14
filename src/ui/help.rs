@@ -105,6 +105,11 @@ const TOPICS: [Topic; 11] = [
                 "help_navigation_weeks",
             ),
             Item(IconName::CalendarDays, Muted, "help_navigation_form_month"),
+            Item(
+                IconName::CalendarRange,
+                Accent,
+                "help_navigation_month_view",
+            ),
         ],
     },
     Topic {
