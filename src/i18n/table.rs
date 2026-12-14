@@ -146,6 +146,7 @@ pub(super) const FR: &[(&str, &str)] = &[
         "Chargement des tickets ouverts pour le projet %s...",
     ),
     ("loading_issues", "Chargement des tickets..."),
+    ("loading_projects", "Chargement des projets..."),
     ("loading", "Chargement..."),
     (
         "no_issues_for_project",
@@ -807,6 +808,7 @@ pub(super) const EN: &[(&str, &str)] = &[
         "Loading open issues for project %s...",
     ),
     ("loading_issues", "Loading issues..."),
+    ("loading_projects", "Loading projects..."),
     ("loading", "Loading..."),
     (
         "no_issues_for_project",

@@ -375,11 +375,27 @@ impl EntryForm {
     pub fn reload_projects(&mut self, cx: &mut Context<Self>) {
         self.loading = true;
         let client = self.client.clone();
+        // Every project is listed at once; those without open issues drop out once all open issues are read.
         self.projects_task = Some(cx.spawn(async move |this, cx| {
-            let result = cx
+            let lister = client.clone();
+            let listed = cx
+                .background_spawn(async move { lister.projects_with_activities() })
+                .await
+                .ok();
+            let found = listed.is_some();
+            let _ = this.update(cx, |this, cx| this.projects_loaded(listed, cx));
+            if !found {
+                return;
+            }
+            let open = cx
                 .background_spawn(async move { client.projects_with_open_issues() })
                 .await;
-            let _ = this.update(cx, |this, cx| this.projects_loaded(result.ok(), cx));
+            if let Ok(open) = open {
+                let _ = this.update(cx, |this, cx| {
+                    this.projects = open;
+                    cx.notify();
+                });
+            }
         }));
         self.sync_widgets(cx);
     }
@@ -547,11 +563,12 @@ impl EntryForm {
     }
 
     fn controls_enabled(&self) -> bool {
-        !self.loading && !self.saving && !self.global_loading
+        !self.saving && !self.global_loading
     }
 
     fn can_submit(&self) -> bool {
         self.controls_enabled()
+            && !self.loading
             && !self.copying_day
             && !self.loading_issues
             && self.draft.has_room(&self.day_view())
@@ -631,7 +648,11 @@ impl EntryForm {
         let disabled = self.loading || self.global_loading;
         let project = ChoiceLook {
             label: tr(cx, "project_label"),
-            placeholder: choice_placeholder(self.loading, "select_project_placeholder", cx),
+            placeholder: if self.loading {
+                tr(cx, "loading_projects")
+            } else {
+                tr(cx, "select_project_placeholder")
+            },
             empty: "no_projects",
             disabled,
             error: missing && !self.projects.is_empty() && self.draft.project.is_none(),
@@ -917,7 +938,7 @@ impl EntryForm {
         let has_error = self.draft.hours_error(self.daily).is_some()
             || (self.flags_missing() && self.draft.hours.is_empty());
         let focused = self.hours_input.focus_handle(cx).is_focused(window);
-        let editable = !self.loading && !self.global_loading;
+        let editable = !self.global_loading;
         let remaining_text = remaining.format(lang);
         div()
             .flex()
@@ -961,7 +982,7 @@ impl EntryForm {
     ) -> impl IntoElement {
         let missing = self.flags_missing() && self.draft.comments.is_empty();
         let focused = self.comments_input.focus_handle(cx).is_focused(window);
-        let editable = !self.loading && !self.global_loading;
+        let editable = !self.global_loading;
         let length = comment_length(&self.draft.comments);
         let counter = comment_counter(length, palette, cx);
         labelled_field(
@@ -1404,6 +1425,18 @@ mod tests {
         form.read_with(cx, |form, _| {
             assert_eq!(picked, form.draft.date);
             assert_eq!("", form.draft.comments);
+        });
+    }
+
+    #[gpui::test]
+    fn the_form_stays_usable_while_projects_load_but_adds_nothing(cx: &mut TestAppContext) {
+        let (form, cx) = open_form(cx);
+        cx.run_until_parked();
+
+        form.update(cx, |form, _| {
+            form.loading = true;
+            assert!(form.controls_enabled());
+            assert!(!form.can_submit());
         });
     }
 }
