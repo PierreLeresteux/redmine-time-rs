@@ -6812,7 +6812,7 @@ dependencies = [
 
 [[package]]
 name = "redmine-time"
-version = "1.0.0"
+version = "1.0.1"
 dependencies = [
  "anyhow",
  "core-foundation 0.10.1",
