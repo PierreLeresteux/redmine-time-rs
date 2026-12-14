@@ -21,6 +21,7 @@ use gpui_kit::component::progress::Progress;
 use gpui_kit::component::skeleton::Skeleton;
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::tag::Tag;
+use gpui_kit::component::text::TextView;
 use gpui_kit::component::{
     Disableable as _, FocusTrapElement as _, Icon, Selectable as _, Sizable as _,
 };
@@ -2487,7 +2488,10 @@ impl MainView {
                         .bg(palette.muted)
                         .body()
                         .text_color(palette.text_muted)
-                        .child(update.notes.clone()),
+                        .child(TextView::markdown(
+                            "update-notes-text",
+                            update.notes.clone(),
+                        )),
                 )
         });
         let no_download = update.download_url.is_none().then(|| {
