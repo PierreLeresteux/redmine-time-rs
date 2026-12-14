@@ -14,7 +14,7 @@
 [![Changelog](https://img.shields.io/badge/changelog-cocogitto-e05735)](CHANGELOG.md)
 [![Conventional Commits](https://img.shields.io/badge/commits-conventional-fe5196?logo=conventionalcommits&logoColor=white)](https://www.conventionalcommits.org)
 
-<img src="docs/screenshots/month-light.png" alt="The month view: week progress on the left, the entries of each day in the middle, the entry form on the right" width="860">
+<img src="docs/screenshots/month-light.png" alt="The detailed view: week progress on the left, the entries of each day in the middle, the entry form on the right" width="860">
 
 </div>
 
@@ -37,6 +37,14 @@
 
 <table>
   <tr>
+    <td width="50%"><img src="docs/screenshots/month-calendar.png" alt="The month view: a calendar with a chip per entry"></td>
+    <td width="50%"><img src="docs/screenshots/month-range.png" alt="Days picked in the month view, with the entry form open on them"></td>
+  </tr>
+  <tr>
+    <td align="center">Month view: a chip per entry, coloured by project</td>
+    <td align="center">Days picked by drag: one entry per working day</td>
+  </tr>
+  <tr>
     <td width="50%"><img src="docs/screenshots/bulk-edit.png" alt="Bulk edit dialog"></td>
     <td width="50%"><img src="docs/screenshots/user-search.png" alt="Searching a colleague in the user menu"></td>
   </tr>
@@ -45,7 +53,7 @@
     <td align="center">Logging time for a colleague</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/screenshots/month-dark.png" alt="The month view in dark mode"></td>
+    <td width="50%"><img src="docs/screenshots/month-dark.png" alt="The detailed view in dark mode"></td>
     <td width="50%"><img src="docs/screenshots/celebration.png" alt="The month-completed animation"></td>
   </tr>
   <tr>
