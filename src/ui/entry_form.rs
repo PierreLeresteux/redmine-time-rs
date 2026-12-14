@@ -20,7 +20,7 @@ use super::kit::{
     ChoiceField, ChoiceLook, choice_field, choice_placeholder, comment_counter, hours_error_text,
     text_input,
 };
-use super::theme::{RADIUS_MD, Theme, Typography as _, language, theme, tr, trf};
+use super::theme::{COLUMN_TOP, RADIUS_MD, Theme, Typography as _, language, theme, tr, trf};
 use super::widgets::{ButtonKind, button, field_label, hint, icon_button, labelled_field};
 use crate::domain::calendar::{IsoDay, YearMonth, iso_day, today};
 use crate::domain::day_copy::{DayCopy, plan_day_copy};
@@ -410,11 +410,27 @@ impl EntryForm {
     pub fn reload_projects(&mut self, cx: &mut Context<Self>) {
         self.loading = true;
         let client = self.client.clone();
+        // Every project is listed at once; those without open issues drop out once all open issues are read.
         self.projects_task = Some(cx.spawn(async move |this, cx| {
-            let result = cx
+            let lister = client.clone();
+            let listed = cx
+                .background_spawn(async move { lister.projects_with_activities() })
+                .await
+                .ok();
+            let found = listed.is_some();
+            let _ = this.update(cx, |this, cx| this.projects_loaded(listed, cx));
+            if !found {
+                return;
+            }
+            let open = cx
                 .background_spawn(async move { client.projects_with_open_issues() })
                 .await;
-            let _ = this.update(cx, |this, cx| this.projects_loaded(result.ok(), cx));
+            if let Ok(open) = open {
+                let _ = this.update(cx, |this, cx| {
+                    this.projects = open;
+                    cx.notify();
+                });
+            }
         }));
         self.sync_widgets(cx);
     }
@@ -479,6 +495,9 @@ impl EntryForm {
     }
 
     fn set_date(&mut self, date: Date, cx: &mut Context<Self>) {
+        if date != self.draft.date {
+            self.reveal_missing = false;
+        }
         self.draft.date = date;
         self.date_picker
             .update(cx, |picker, cx| picker.set_date(date, cx));
@@ -576,20 +595,28 @@ impl EntryForm {
     }
 
     fn reset_and_cancel(&mut self, cx: &mut Context<Self>) {
-        self.open_entry(None, None, cx);
-        self.follow_initial_date(cx);
+        if self.is_editing() {
+            self.open_entry(None, None, cx);
+            self.follow_initial_date(cx);
+            return;
+        }
+        // Clearing a new entry empties its fields and keeps the day it is on.
+        let (day, touched) = (self.draft.date, self.date_touched);
+        self.open_entry(None, Some(day), cx);
+        self.date_touched = touched;
     }
 
     fn controls_enabled(&self) -> bool {
-        !self.loading && !self.saving && !self.global_loading
+        !self.saving && !self.global_loading
     }
 
     fn can_submit(&self) -> bool {
         self.controls_enabled()
+            && !self.loading
             && self.range_dates().is_none_or(|dates| !dates.is_empty())
             && !self.copying_day
             && !self.loading_issues
-            && (self.is_editing() || !self.day_view().is_full)
+            && self.draft.has_room(&self.day_view())
     }
 
     fn can_save(&self) -> bool {
@@ -669,7 +696,11 @@ impl EntryForm {
         let disabled = self.loading || self.global_loading;
         let project = ChoiceLook {
             label: tr(cx, "project_label"),
-            placeholder: choice_placeholder(self.loading, "select_project_placeholder", cx),
+            placeholder: if self.loading {
+                tr(cx, "loading_projects")
+            } else {
+                tr(cx, "select_project_placeholder")
+            },
             empty: "no_projects",
             disabled,
             error: missing && !self.projects.is_empty() && self.draft.project.is_none(),
@@ -856,10 +887,12 @@ impl EntryForm {
 
     // A new entry with nothing typed has nothing to cancel; once typed in, the button clears the form.
     fn render_cancel(&self, enabled: bool, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let label = match (self.is_editing(), self.has_changes()) {
-            (true, _) => tr(cx, "cancel_action"),
-            (false, true) => tr(cx, "clear_form_action"),
-            (false, false) => return None,
+        let label = if self.is_editing() {
+            tr(cx, "cancel_action")
+        } else if self.draft.is_filled_new_entry() {
+            tr(cx, "clear_form_action")
+        } else {
+            return None;
         };
         Some(
             button(
@@ -953,7 +986,7 @@ impl EntryForm {
         let has_error = self.draft.hours_error(self.daily).is_some()
             || (self.flags_missing() && self.draft.hours.is_empty());
         let focused = self.hours_input.focus_handle(cx).is_focused(window);
-        let editable = !self.loading && !self.global_loading;
+        let editable = !self.global_loading;
         let remaining_text = remaining.format(lang);
         div()
             .flex()
@@ -1043,7 +1076,7 @@ impl EntryForm {
     ) -> impl IntoElement {
         let missing = self.flags_missing() && self.draft.comments.is_empty();
         let focused = self.comments_input.focus_handle(cx).is_focused(window);
-        let editable = !self.loading && !self.global_loading;
+        let editable = !self.global_loading;
         let length = comment_length(&self.draft.comments);
         let counter = comment_counter(length, palette, cx);
         labelled_field(
@@ -1119,10 +1152,8 @@ impl Render for EntryForm {
             .flex()
             .flex_none()
             .items_center()
-            .justify_between()
-            .gap_2()
             .px_5()
-            .pt_4()
+            .pt(COLUMN_TOP)
             .pb_2()
             .child(div().title().truncate().child(title));
         let fields = div()
@@ -1251,6 +1282,11 @@ mod tests {
     ) -> (Entity<EntryForm>, &mut VisualTestContext) {
         let transport = Arc::new(FakeTransport::new(|request| match request.path() {
             "/projects.json" => ok(PROJECTS),
+            "/issues.json" if request.query("project_id").is_none() => ok(r#"{"issues":[
+                {"id":101,"subject":"Écran","project":{"id":1}},
+                {"id":201,"subject":"Ticket urgent","project":{"id":2}},
+                {"id":202,"subject":"Astreinte","project":{"id":2}}
+            ],"total_count":3}"#),
             "/issues.json" => ok(match request.query("project_id").as_deref() {
                 Some("1") => r#"{"issues":[{"id":101,"subject":"Écran"}],"total_count":1}"#,
                 _ => {
@@ -1450,6 +1486,53 @@ mod tests {
         form.read_with(cx, |form, _| {
             assert!(form.flags_missing());
             assert!(!form.saving);
+        });
+    }
+
+    #[gpui::test]
+    fn moving_to_another_day_stops_flagging_the_missing_fields(cx: &mut TestAppContext) {
+        let (form, cx) = open_form(cx);
+        cx.run_until_parked();
+        form.update_in(cx, |form, window, cx| form.save(&Save, window, cx));
+        assert!(form.read_with(cx, |form, _| form.flags_missing()));
+
+        form.update(cx, |form, cx| {
+            let next = form.draft.date.tomorrow().unwrap();
+            form.select_day(next, cx);
+        });
+        cx.run_until_parked();
+
+        assert!(!form.read_with(cx, |form, _| form.flags_missing()));
+    }
+
+    #[gpui::test]
+    fn clearing_a_new_entry_keeps_the_day_picked_in_the_form(cx: &mut TestAppContext) {
+        let (form, cx) = open_form(cx);
+        let picked = jiff::civil::date(2026, 12, 10);
+        form.update(cx, |form, cx| {
+            form.set_initial_date(jiff::civil::date(2026, 12, 1), cx);
+            form.open_new_entry(picked, cx);
+            form.draft.comments = "note".into();
+        });
+
+        form.update_in(cx, |form, window, cx| form.cancel(&Cancel, window, cx));
+        form.update(cx, |form, cx| form.discard_and_continue(cx));
+
+        form.read_with(cx, |form, _| {
+            assert_eq!(picked, form.draft.date);
+            assert_eq!("", form.draft.comments);
+        });
+    }
+
+    #[gpui::test]
+    fn the_form_stays_usable_while_projects_load_but_adds_nothing(cx: &mut TestAppContext) {
+        let (form, cx) = open_form(cx);
+        cx.run_until_parked();
+
+        form.update(cx, |form, _| {
+            form.loading = true;
+            assert!(form.controls_enabled());
+            assert!(!form.can_submit());
         });
     }
 }

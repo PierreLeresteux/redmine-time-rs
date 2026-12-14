@@ -206,6 +206,8 @@ impl Global for Theme {}
 pub const RADIUS_SM: Pixels = px(6.);
 pub const RADIUS_MD: Pixels = px(8.);
 pub const RADIUS_LG: Pixels = px(12.);
+/// Where the week rail, the month summary and the form start their content, below the top bar.
+pub const COLUMN_TOP: Pixels = px(16.);
 
 /// The five text styles of the app, smallest first.
 pub trait Typography: Styled + Sized {

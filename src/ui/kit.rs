@@ -49,9 +49,7 @@ fn write_palette(colors: &mut ThemeColor, palette: Theme) {
     // Text buttons use the kit's info variant, the one variant with padding that the app does not otherwise use.
     colors.button_info = gpui::transparent_black();
     colors.button_info_hover = palette.accent_soft;
-    colors.button_info_active = palette
-        .accent
-        .opacity(if palette.dark { 0.4 } else { 0.28 });
+    colors.button_info_active = colors.button_secondary_active;
     colors.button_info_foreground = palette.accent;
     colors.button_danger = palette.danger;
     colors.button_danger_hover = palette.danger.opacity(0.9);

@@ -48,7 +48,8 @@ fn activity_name(id: i64) -> &'static str {
 
 fn issue_json(id: i64) -> Value {
     let subject = ISSUES.iter().find(|i| i.0 == id).map_or("?", |i| i.2);
-    json!({ "id": id, "subject": subject })
+    let project = ISSUES.iter().find(|i| i.0 == id).map_or(0, |i| i.1);
+    json!({ "id": id, "subject": subject, "project": { "id": project } })
 }
 
 fn entry_json(entry: &Entry) -> Value {
@@ -153,9 +154,10 @@ fn route(state: &Mutex<State>, method: &str, target: &str, body: &str) -> (u16, 
         ("GET", "/issues.json") => {
             let issues: Vec<Value> = if let Some(ids) = query(target, "issue_id") {
                 ids.split(',').filter_map(|id| id.parse().ok()).map(issue_json).collect()
-            } else {
-                let project: i64 = query(target, "project_id").and_then(|p| p.parse().ok()).unwrap_or(0);
+            } else if let Some(project) = query(target, "project_id").and_then(|p| p.parse::<i64>().ok()) {
                 ISSUES.iter().filter(|i| i.1 == project).map(|i| issue_json(i.0)).collect()
+            } else {
+                ISSUES.iter().map(|i| issue_json(i.0)).collect()
             };
             (200, json!({ "issues": issues, "total_count": issues.len() }).to_string())
         }
